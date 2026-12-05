@@ -147,6 +147,7 @@ import {
   createRoofSurfaceMaterial,
   createVerticalPlankBumpMap,
   createVerticalPlankTexture,
+  disposeGroupChildren,
   writeMetreUvs,
   writeSingleBoardUvs
 } from './materials';
@@ -499,6 +500,30 @@ export class HouseScene {
   private pickMouse = new THREE.Vector2();
   private drawingWallPoints: THREE.Vector3[] = [];
   private drawingWallMesh: THREE.Mesh | null = null;
+  private needsRender = true;
+  private pendingPointerMove: PointerEvent | null = null;
+  private framingPickCandidates: THREE.Mesh[] | null = null;
+  private pendingRebuildState: {
+    keepOrbit: boolean;
+    viewChanged: boolean;
+    heldPosition: THREE.Vector3;
+    heldTarget: THREE.Vector3;
+    visualScale: THREE.Vector3;
+    prevW: number;
+    prevD: number;
+    prevH: number;
+  } | null = null;
+  private slotBoundsBox = new THREE.Box3();
+  private slotCenterVec = new THREE.Vector3();
+  private lastSlotScreenPos: { x: number; y: number; visible: boolean; slotId: string } | null = null;
+
+  public requestRender() {
+    this.needsRender = true;
+  }
+
+  private onControlChange = () => {
+    this.needsRender = true;
+  };
 
   constructor(container: HTMLElement, initialConfig?: Partial<SceneConfig>) {
     this.container = container;
@@ -587,6 +612,7 @@ export class HouseScene {
     this.controls.maxDistance = 35;
     this.controls.target.set(0, narrowStart ? 0.4 : 2.2, 0);
     this.controls.addEventListener('start', this.onControlStart);
+    this.controls.addEventListener('change', this.onControlChange);
 
     this.setupLighting();
 
@@ -754,11 +780,13 @@ export class HouseScene {
     if (mode) this.daylightMode = mode;
     this.placeSun();
     this.compassSent = Number.NaN;
+    this.requestRender();
   }
 
   public setDaylightMode(mode: DaylightMode) {
     this.daylightMode = mode;
     this.placeSun();
+    this.requestRender();
   }
 
   public setDefaultView(view: CameraView | null) {
@@ -1520,22 +1548,25 @@ export class HouseScene {
       this.updateHoverBox(null);
       this.onPanelHover?.(null, 0, 0);
 
-      const candidates: THREE.Mesh[] = [];
-      const collectVisibleMeshes = (group: THREE.Group | undefined) => {
-        if (!group || !group.visible) return;
-        group.traverse((obj) => {
-          if (obj instanceof THREE.Mesh && obj.visible) {
-            candidates.push(obj);
-          }
-        });
-      };
+      if (!this.framingPickCandidates) {
+        const candidates: THREE.Mesh[] = [];
+        const collectVisibleMeshes = (group: THREE.Group | undefined) => {
+          if (!group || !group.visible) return;
+          group.traverse((obj) => {
+            if (obj instanceof THREE.Mesh && obj.visible) {
+              candidates.push(obj);
+            }
+          });
+        };
 
-      collectVisibleMeshes(this.framingGroup);
-      collectVisibleMeshes(this.trussesGroup);
-      collectVisibleMeshes(this.concreteGroup);
-      collectVisibleMeshes(this.foundationGroup);
+        collectVisibleMeshes(this.framingGroup);
+        collectVisibleMeshes(this.trussesGroup);
+        collectVisibleMeshes(this.concreteGroup);
+        collectVisibleMeshes(this.foundationGroup);
+        this.framingPickCandidates = candidates;
+      }
 
-      const hits = this.raycaster.intersectObjects(candidates, false);
+      const hits = this.raycaster.intersectObjects(this.framingPickCandidates, false);
       if (hits.length > 0) {
         const hitMesh = hits[0].object as THREE.Mesh;
         let targetObj: THREE.Object3D | null = hitMesh;
@@ -1995,10 +2026,11 @@ export class HouseScene {
 
   private setupRaycasting() {
     this.container.addEventListener('pointermove', (e) => {
-      this.handlePointerMove(e);
+      this.pendingPointerMove = e;
     });
 
     this.container.addEventListener('pointerleave', () => {
+      this.pendingPointerMove = null;
       if (this.measuring) return;
       if (!this.draggingSlot?.hasMoved && !this.draggingRoom) {
         this.container.style.cursor = 'default';
@@ -2012,10 +2044,18 @@ export class HouseScene {
       this.updateFramingHoverBox(null);
       this.onFramingItemHover?.(null);
       this.updateRoomPreview(null);
+      this.requestRender();
     });
 
-    this.container.addEventListener('pointerdown', this.handlePointerDown, { capture: true });
-    this.container.addEventListener('pointerup', this.handlePointerUp);
+    this.container.addEventListener('pointerdown', (e) => {
+      this.pendingPointerMove = null;
+      this.handlePointerDown(e);
+      this.requestRender();
+    }, { capture: true });
+    this.container.addEventListener('pointerup', (e) => {
+      this.handlePointerUp(e);
+      this.requestRender();
+    });
   }
 
   /** Rhythm-covered bays select their host so the count control stays available. */
@@ -2035,44 +2075,29 @@ export class HouseScene {
   }
 
   public rebuildScene() {
+    this.framingPickCandidates = null;
+    this.lastSlotScreenPos = null;
     this.updateFramingHoverBox(null);
     this.onFramingItemHover?.(null);
-    // Clear groups
-    while (this.foundationGroup.children.length > 0) {
-      this.foundationGroup.remove(this.foundationGroup.children[0]);
-    }
-    while (this.wallsGroup.children.length > 0) {
-      this.wallsGroup.remove(this.wallsGroup.children[0]);
-    }
-    while (this.concreteGroup.children.length > 0) {
-      this.concreteGroup.remove(this.concreteGroup.children[0]);
-    }
+    // Dispose and clear groups to avoid leaking GPU geometries, materials, and uncached textures
+    disposeGroupChildren(this.foundationGroup);
+    disposeGroupChildren(this.wallsGroup);
+    disposeGroupChildren(this.concreteGroup);
     this.clearAssemblyLayersGroup();
     this.roofGroup.position.y = 0;
-    while (this.framingGroup.children.length > 0) {
-      this.framingGroup.remove(this.framingGroup.children[0]);
-    }
-    while (this.innerWallsGroup.children.length > 0) {
-      this.innerWallsGroup.remove(this.innerWallsGroup.children[0]);
-    }
-    while (this.trussesGroup.children.length > 0) {
-      this.trussesGroup.remove(this.trussesGroup.children[0]);
-    }
-    while (this.roofGroup.children.length > 0) {
-      this.roofGroup.remove(this.roofGroup.children[0]);
-    }
-    while (this.loftGroup.children.length > 0) {
-      this.loftGroup.remove(this.loftGroup.children[0]);
-    }
+    disposeGroupChildren(this.framingGroup);
+    disposeGroupChildren(this.innerWallsGroup);
+    disposeGroupChildren(this.trussesGroup);
+    disposeGroupChildren(this.roofGroup);
+    disposeGroupChildren(this.loftGroup);
     // We preserve interiorGroup so rooms don't disappear when resizing the house or changing materials.
-    while (this.dimensionsGroup.children.length > 0) {
-      this.dimensionsGroup.remove(this.dimensionsGroup.children[0]);
-    }
+    disposeGroupChildren(this.dimensionsGroup);
     if (this.highlightBox) {
       this.scene.remove(this.highlightBox);
       this.highlightBox = null;
     }
     this.interactivePanels = [];
+    this.requestRender();
     const shell = this.timberShell();
     const w = shell.widthM;
     const d = shell.depthM;
@@ -9755,6 +9780,8 @@ export class HouseScene {
         this.framingGroup.visible = false;
       }
       this.syncLoftStuds();
+      this.framingPickCandidates = null;
+      this.requestRender();
       return;
     }
     Object.assign(this.currentConfig, config);
@@ -9779,21 +9806,44 @@ export class HouseScene {
       this.updateHighlightBox(null);
       this.updateHoverBox(null);
     }
+    if (!this.pendingRebuildState) {
+      this.pendingRebuildState = {
+        keepOrbit,
+        viewChanged,
+        heldPosition,
+        heldTarget,
+        visualScale,
+        prevW,
+        prevD,
+        prevH
+      };
+    } else {
+      this.pendingRebuildState.viewChanged = this.pendingRebuildState.viewChanged || viewChanged;
+      this.pendingRebuildState.keepOrbit = this.pendingRebuildState.keepOrbit && keepOrbit;
+    }
+    this.requestRender();
+  }
+
+  private flushPendingRebuild() {
+    const state = this.pendingRebuildState;
+    if (!state) return;
+    this.pendingRebuildState = null;
     this.rebuildScene();
-    if (keepOrbit) {
+    if (state.keepOrbit) {
       if (this.cameraFlight) {
         this.controls.minDistance = this.cameraFlight.restoreMin;
         this.camera.near = this.cameraFlight.restoreNear;
         this.camera.updateProjectionMatrix();
         this.cameraFlight = null;
       }
-      this.camera.position.copy(heldPosition);
-      this.controls.target.copy(heldTarget);
+      this.camera.position.copy(state.heldPosition);
+      this.controls.target.copy(state.heldTarget);
       this.controls.update();
-    } else if (viewChanged) {
+    } else if (state.viewChanged) {
       this.followFrame = true;
     }
-    this.easeShell(visualScale, prevW, prevD, prevH);
+    this.easeShell(state.visualScale, state.prevW, state.prevD, state.prevH);
+    this.requestRender();
   }
 
   public generateStandardElectrical() {
@@ -10378,6 +10428,7 @@ export class HouseScene {
     setInteriorLightingLayer(newRoom);
     this.paintRoomSelection();
     this.syncLoftPresentation();
+    this.requestRender();
   }
 
   public removeRoom(roomId: string) {
@@ -10391,6 +10442,7 @@ export class HouseScene {
     }
     if (this.selectedRoomId === roomId) this.selectedRoomId = null;
     this.paintRoomSelection();
+    this.requestRender();
   }
 
   public pruneRooms(ids: string[]) {
@@ -10404,6 +10456,7 @@ export class HouseScene {
   public setSelectedRoom(roomId: string | null) {
     this.selectedRoomId = roomId;
     this.paintRoomSelection();
+    this.requestRender();
   }
 
   private paintRoomSelection() {
@@ -10429,11 +10482,13 @@ export class HouseScene {
   /** Parts a paper note can follow. Stored without rebuilding the house. */
   public setNoteTargets(ids: string[]) {
     this.noteTargets = ids;
+    this.requestRender();
   }
 
   /** World points a paper note sticks to. */
   public setNotePins(pins: { id: string; x: number; y: number; z: number; nx?: number; ny?: number; nz?: number }[]) {
     this.notePins = pins;
+    this.requestRender();
   }
 
   /** Arm the ruler. Orbit stays available once both ends are chosen. */
@@ -10671,6 +10726,7 @@ export class HouseScene {
     if (existing.length === 0) return false;
     existing.forEach((core) => this.interiorGroup.remove(core));
     this.onUtilityCoreChange?.(false);
+    this.requestRender();
     return true;
   }
 
@@ -10904,6 +10960,8 @@ export class HouseScene {
   }
 
   private applyViewMode() {
+    this.framingPickCandidates = null;
+    this.requestRender();
     if (this.contactShadow) this.contactShadow.visible = true;
 
     if (this.currentConfig.framingWalkthrough) {
@@ -11470,6 +11528,7 @@ export class HouseScene {
   }
 
   private beginStillCapture() {
+    this.flushPendingRebuild();
     const position = this.camera.position.clone();
     const target = this.controls.target.clone();
     const { near } = this.camera;
@@ -11595,12 +11654,32 @@ export class HouseScene {
 
   /** Draw the current frame before a thumbnail read. The animation loop may not have painted yet. */
   public renderStill() {
+    this.flushPendingRebuild();
     this.renderer.render(this.scene, this.camera);
   }
 
   private animate = () => {
     this.animFrameId = requestAnimationFrame(this.animate);
-    this.controls.update();
+    this.flushPendingRebuild();
+
+    if (this.pendingPointerMove) {
+      const moveEvent = this.pendingPointerMove;
+      this.pendingPointerMove = null;
+      this.handlePointerMove(moveEvent);
+      this.needsRender = true;
+    }
+
+    const controlsMoved = this.controls.update();
+    const animating = Boolean(this.cameraFlight || this.ghostFlight || this.shellFlight);
+    const activeInteraction = Boolean(
+      this.draggingRoom || this.draggingSlot || this.draggingFixture || this.measuring
+    );
+
+    if (!controlsMoved && !animating && !activeInteraction && !this.needsRender) {
+      return;
+    }
+
+    this.needsRender = false;
     this.stepCameraFlight();
     this.stepGhost();
     this.stepShell();
@@ -11617,21 +11696,25 @@ export class HouseScene {
         (m) => m.userData.slotId === this.currentConfig.selectedSlotId
       );
       if (mesh) {
-        const center = new THREE.Vector3();
-        new THREE.Box3().setFromObject(mesh).getCenter(center);
-        const proj = center.clone().project(this.camera);
+        this.slotBoundsBox.setFromObject(mesh).getCenter(this.slotCenterVec);
+        const proj = this.slotCenterVec.project(this.camera);
         const w = this.container.clientWidth;
         const h = this.container.clientHeight;
         const x = ((proj.x + 1) * w) / 2;
         const y = ((-proj.y + 1) * h) / 2;
         const visible = proj.z < 1;
-
-        this.onSlotScreenPositionUpdate({
-          x,
-          y,
-          visible,
-          slotId: this.currentConfig.selectedSlotId
-        });
+        const slotId = this.currentConfig.selectedSlotId;
+        const prev = this.lastSlotScreenPos;
+        if (
+          !prev
+          || prev.slotId !== slotId
+          || prev.visible !== visible
+          || Math.abs(prev.x - x) >= 0.5
+          || Math.abs(prev.y - y) >= 0.5
+        ) {
+          this.lastSlotScreenPos = { x, y, visible, slotId };
+          this.onSlotScreenPositionUpdate({ x, y, visible, slotId });
+        }
       }
     }
   };
@@ -11641,12 +11724,17 @@ export class HouseScene {
     this.camera.aspect = this.container.clientWidth / Math.max(this.container.clientHeight, 1);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(this.container.clientWidth, this.container.clientHeight);
+    this.requestRender();
   };
 
   public destroy() {
     this.cancelActiveDrag();
+    this.pendingPointerMove = null;
+    this.pendingRebuildState = null;
+    this.framingPickCandidates = null;
     window.removeEventListener('resize', this.onResize);
     this.controls.removeEventListener('start', this.onControlStart);
+    this.controls.removeEventListener('change', this.onControlChange);
     if (this.dragTargetBox) {
       this.scene.remove(this.dragTargetBox);
       this.dragTargetBox = null;
@@ -11655,6 +11743,16 @@ export class HouseScene {
     this.clearFixtureSelectionBox();
     this.updateFramingHoverBox(null);
     if (this.animFrameId) cancelAnimationFrame(this.animFrameId);
+    disposeGroupChildren(this.foundationGroup);
+    disposeGroupChildren(this.wallsGroup);
+    disposeGroupChildren(this.concreteGroup);
+    disposeGroupChildren(this.framingGroup);
+    disposeGroupChildren(this.innerWallsGroup);
+    disposeGroupChildren(this.trussesGroup);
+    disposeGroupChildren(this.roofGroup);
+    disposeGroupChildren(this.loftGroup);
+    disposeGroupChildren(this.dimensionsGroup);
+    disposeGroupChildren(this.interiorGroup);
     this.groundMesh = null;
     this.groundGrid = null;
     this.renderer.dispose();

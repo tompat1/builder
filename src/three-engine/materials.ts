@@ -9,6 +9,42 @@ export interface PlankTextureOptions {
   panelWidthMm?: number;
 }
 
+const MAX_CACHED_TEXTURES = 32;
+const textureCache = new Map<string, THREE.CanvasTexture>();
+
+function getCachedTexture(key: string, factory: () => THREE.CanvasTexture): THREE.CanvasTexture {
+  const existing = textureCache.get(key);
+  if (existing) {
+    // Refresh LRU order
+    textureCache.delete(key);
+    textureCache.set(key, existing);
+    return existing;
+  }
+  const tex = factory();
+  tex.userData = { ...(tex.userData ?? {}), cachedTexture: true };
+  textureCache.set(key, tex);
+  if (textureCache.size > MAX_CACHED_TEXTURES) {
+    const oldestKey = textureCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      const oldest = textureCache.get(oldestKey);
+      textureCache.delete(oldestKey);
+      oldest?.dispose();
+    }
+  }
+  return tex;
+}
+
+export function clearMaterialTextureCache(): void {
+  textureCache.forEach((tex) => tex.dispose());
+  textureCache.clear();
+}
+
+export function materialTextureCacheSize(): number {
+  return textureCache.size;
+}
+
+export { disposeGroupChildren } from './disposeGroup';
+
 /** Turn vertical boards onto their side for liggande cladding. */
 export function orientBoards(
   source: HTMLCanvasElement,
@@ -46,6 +82,15 @@ export function applyCladdingRepeat(
  * Procedural Canvas Textures for Authentic Scandinavian Timber.
  */
 export function createVerticalPlankTexture(
+  options: PlankTextureOptions,
+  upright = false,
+  overrideColor?: string | null
+): THREE.CanvasTexture {
+  const key = `plank:${options.material}:${options.customHex ?? ''}:${options.panelOrientation ?? 'staende'}:${options.panelWidthMm ?? 145}:${upright ? 1 : 0}:${overrideColor ?? ''}`;
+  return getCachedTexture(key, () => buildVerticalPlankTexture(options, upright, overrideColor));
+}
+
+function buildVerticalPlankTexture(
   options: PlankTextureOptions,
   upright = false,
   overrideColor?: string | null
@@ -244,6 +289,15 @@ export function createCornerBoardTexture(
   customHex?: string | null,
   overrideColor?: string | null
 ): THREE.CanvasTexture {
+  const key = `corner:${materialKey}:${customHex ?? ''}:${overrideColor ?? ''}`;
+  return getCachedTexture(key, () => buildCornerBoardTexture(materialKey, customHex, overrideColor));
+}
+
+function buildCornerBoardTexture(
+  materialKey: MaterialKey,
+  customHex?: string | null,
+  overrideColor?: string | null
+): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 1024;
@@ -341,6 +395,10 @@ export function createCornerBoardTexture(
 }
 
 export function createCornerBoardBumpMap(): THREE.CanvasTexture {
+  return getCachedTexture('corner-bump', () => buildCornerBoardBumpMap());
+}
+
+function buildCornerBoardBumpMap(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 1024;
@@ -404,6 +462,10 @@ export function writeSingleBoardUvs(geo: THREE.BufferGeometry, yShift: number): 
 }
 
 export function createRoofFeltTexture(): THREE.CanvasTexture {
+  return getCachedTexture('roof-felt', () => buildRoofFeltTexture());
+}
+
+function buildRoofFeltTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 256;
@@ -430,6 +492,10 @@ export function createRoofFeltTexture(): THREE.CanvasTexture {
 }
 
 export function createRoofMetalTexture(): THREE.CanvasTexture {
+  return getCachedTexture('roof-metal', () => buildRoofMetalTexture());
+}
+
+function buildRoofMetalTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 256;
@@ -454,6 +520,10 @@ export function createRoofMetalTexture(): THREE.CanvasTexture {
 }
 
 export function createRoofTileTexture(): THREE.CanvasTexture {
+  return getCachedTexture('roof-tile', () => buildRoofTileTexture());
+}
+
+function buildRoofTileTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 256;
@@ -488,6 +558,10 @@ export function createRoofTileTexture(): THREE.CanvasTexture {
 
 /** Overlapping asphalt tabs. Square cuts and a dark course shadow, so they do not read as concrete tiles. */
 export function createRoofShingleTexture(): THREE.CanvasTexture {
+  return getCachedTexture('roof-shingle', () => buildRoofShingleTexture());
+}
+
+function buildRoofShingleTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 256;
@@ -557,6 +631,14 @@ export function createVerticalPlankBumpMap(
   options: { panelOrientation?: PanelOrientation; panelWidthMm?: number },
   upright = false
 ): THREE.CanvasTexture {
+  const key = `plank-bump:${options.panelOrientation ?? 'staende'}:${options.panelWidthMm ?? 145}:${upright ? 1 : 0}`;
+  return getCachedTexture(key, () => buildVerticalPlankBumpMap(options, upright));
+}
+
+function buildVerticalPlankBumpMap(
+  options: { panelOrientation?: PanelOrientation; panelWidthMm?: number },
+  upright = false
+): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 1024;
@@ -595,6 +677,10 @@ export function createVerticalPlankBumpMap(
 }
 
 export function createPineFloorTexture(): THREE.CanvasTexture {
+  return getCachedTexture('pine-floor', () => buildPineFloorTexture());
+}
+
+function buildPineFloorTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
