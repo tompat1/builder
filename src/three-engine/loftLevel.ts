@@ -21,6 +21,30 @@ export function loftIsGhosted(
 }
 
 /**
+ * In ground-floor interior mode (viewMode === 'insida' without loftView),
+ * the ghosted loft deck and loft rooms are locked so they cannot be selected
+ * or intercept clicks meant for the ground floor.
+ */
+export function loftIsLockedInInterior(
+  viewMode: 'utsida' | 'insida' | 'blueprint',
+  loftView = false
+): boolean {
+  return viewMode === 'insida' && !loftView;
+}
+
+/** Whether an interior room at height `roomY` can be hovered, selected, or dragged. */
+export function canSelectInteriorRoom(
+  roomY: number,
+  viewMode: 'utsida' | 'insida' | 'blueprint',
+  loftView = false
+): boolean {
+  if (isLoftRoom(roomY) && loftIsLockedInInterior(viewMode, loftView)) {
+    return false;
+  }
+  return true;
+}
+
+/**
  * Loft wall studs are architectural framing inside the exterior walls.
  * They are hidden by default behind wall finishes / drywall, and only show
  * when the user explicitly clicks the view studs control (hiding inner walls).

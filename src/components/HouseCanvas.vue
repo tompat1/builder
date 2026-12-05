@@ -517,6 +517,9 @@ onMounted(() => {
     engine.onRoomSelect = (id) => {
       store.selectRoom(id);
     };
+    engine.onUtilityCoreChange = (present) => {
+      store.setHasUtilityCore(present);
+    };
     engine.onInteractionComplete = () => {
       store.setInteractionMode('default');
     };
@@ -671,6 +674,13 @@ watch(
   () => store.generateElectricalSignal,
   () => {
     engine?.generateStandardElectrical();
+  }
+);
+
+watch(
+  () => store.clearUtilityCoreSignal,
+  () => {
+    engine?.removeUtilityCore();
   }
 );
 

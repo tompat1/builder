@@ -742,6 +742,8 @@ export const useConfigStore = defineStore('config', () => {
   const assemblyLayerStep = ref<number>(1);
   const interactionMode = ref<InteractionMode>('default');
   const generateElectricalSignal = ref(0);
+  const hasUtilityCore = ref(false);
+  const clearUtilityCoreSignal = ref(0);
   const interiorFocusSignal = ref(0);
   const selectedCategory = ref<CategoryKey>('size');
   const categoryRequest = ref(0);
@@ -1569,6 +1571,17 @@ export const useConfigStore = defineStore('config', () => {
 
   const triggerGenerateElectrical = () => {
     generateElectricalSignal.value++;
+  }
+
+  const setHasUtilityCore = (present: boolean) => {
+    hasUtilityCore.value = present;
+  }
+
+  const triggerClearUtilityCore = () => {
+    clearUtilityCoreSignal.value++;
+    if (interactionMode.value === 'place_utility') {
+      interactionMode.value = 'default';
+    }
   }
 
   let viewModeBeforeLoft: ViewMode | null = null;
@@ -3272,6 +3285,8 @@ export const useConfigStore = defineStore('config', () => {
     viewMode,
     interactionMode,
     generateElectricalSignal,
+    hasUtilityCore,
+    clearUtilityCoreSignal,
     interiorFocusSignal,
     selectedCategory,
     categoryRequest,
@@ -3387,6 +3402,8 @@ export const useConfigStore = defineStore('config', () => {
     prevFramingStep,
     setInteractionMode,
     triggerGenerateElectrical,
+    setHasUtilityCore,
+    triggerClearUtilityCore,
     selectCategory,
     selectSize,
     setBuildingMeasure,

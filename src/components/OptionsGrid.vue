@@ -2373,6 +2373,16 @@
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></svg>
                 <Cms k="interior.placeCore" fallback="Placera Huvudstam" />
               </button>
+              <button
+                v-if="store.hasUtilityCore"
+                type="button"
+                id="btn-remove-utility-core"
+                @click="store.triggerClearUtilityCore()"
+                class="mt-2 w-full p-2 border border-rose-200 rounded-lg bg-rose-50 text-xs font-bold text-rose-700 hover:bg-rose-100 transition-colors flex items-center justify-center gap-2"
+              >
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
+                <Cms k="interior.removeCore" fallback="Ta bort huvudstam" />
+              </button>
             </div>
           </div>
         </template>

@@ -90,9 +90,11 @@ import {
   INTERIOR_FLOOR_TOP,
   LOFT_FLOORBOARD,
   curvedLoftStair,
+  canSelectInteriorRoom,
   loftEndPoint,
   loftEndRotation,
   loftIsGhosted,
+  loftIsLockedInInterior,
   loftJoistTop,
   loftStairOpening,
   loftStairRun,
@@ -466,6 +468,7 @@ export class HouseScene {
   public onRoomPlaced?: (id: string, type: string, w: number, d: number, x: number, y: number, z: number) => void;
   public onRoomResize?: (id: string, w: number, d: number, x: number, y: number, z: number) => void;
   public onRoomSelect?: (id: string) => void;
+  public onUtilityCoreChange?: (present: boolean) => void;
   private selectedRoomId: string | null = null;
   public onInteractionComplete?: () => void;
   private draggingSlot: {
@@ -1463,7 +1466,10 @@ export class HouseScene {
     if (this.currentConfig.interactionMode === 'default' && !this.outsideShell() && this.interiorGroup.children.length > 0) {
       const roomMeshes: THREE.Mesh[] = [];
       this.interiorGroup.children.forEach(group => {
-        if (group.userData.type === 'room_zone') {
+        if (
+          group.userData.type === 'room_zone'
+          && canSelectInteriorRoom(group.position.y, this.currentConfig.viewMode, this.currentConfig.loftView)
+        ) {
           roomMeshes.push(...(group.children.filter(c => c instanceof THREE.Mesh) as THREE.Mesh[]));
         }
       });
@@ -1807,6 +1813,14 @@ export class HouseScene {
     }
 
     if (!this.outsideShell() && this.currentConfig.interactionMode === 'place_utility') {
+      const existing = this.interiorGroup.children.find(c => c.userData.type === 'utility_core');
+      if (existing && this.rayFromScreen(e.clientX, e.clientY)) {
+        const coreHits = this.raycaster.intersectObject(existing, true);
+        if (coreHits.length > 0) {
+          this.removeUtilityCore();
+          return;
+        }
+      }
       const pt = this.housePointAt(e.clientX, e.clientY);
       if (pt) {
         const vecPt = new THREE.Vector3(pt.x, 0, pt.z);
@@ -1820,10 +1834,10 @@ export class HouseScene {
 
         if (this.isValidInteriorPlacement(coreMesh)) {
           // Clear any existing utility core (for MVP, allow only one)
-          const existing = this.interiorGroup.children.find(c => c.userData.type === 'utility_core');
           if (existing) this.interiorGroup.remove(existing);
           this.interiorGroup.add(coreMesh);
           setInteriorLightingLayer(coreMesh);
+          this.onUtilityCoreChange?.(true);
         }
       }
       return;
@@ -1895,7 +1909,10 @@ export class HouseScene {
     if (!this.outsideShell() && this.currentConfig.interactionMode === 'default' && this.interiorGroup.children.length > 0) {
       const roomMeshes: THREE.Mesh[] = [];
       this.interiorGroup.children.forEach(group => {
-        if (group.userData.type === 'room_zone') {
+        if (
+          group.userData.type === 'room_zone'
+          && canSelectInteriorRoom(group.position.y, this.currentConfig.viewMode, this.currentConfig.loftView)
+        ) {
           roomMeshes.push(...(group.children.filter(c => c instanceof THREE.Mesh) as THREE.Mesh[]));
         }
       });
@@ -10648,13 +10665,40 @@ export class HouseScene {
     };
   }
 
+  public removeUtilityCore(): boolean {
+    const existing = this.interiorGroup.children.filter(c => c.userData.type === 'utility_core');
+    if (existing.length === 0) return false;
+    existing.forEach((core) => this.interiorGroup.remove(core));
+    this.onUtilityCoreChange?.(false);
+    return true;
+  }
+
+  private loftLocked(): boolean {
+    return loftIsLockedInInterior(this.currentConfig.viewMode, this.currentConfig.loftView);
+  }
+
+  private isLoftObject(object: THREE.Object3D): boolean {
+    let current: THREE.Object3D | null = object;
+    while (current) {
+      if (current === this.loftGroup) return true;
+      if (current.userData?.type === 'room_zone' && isLoftRoom(current.position.y)) return true;
+      current = current.parent;
+    }
+    return false;
+  }
+
   /** The house surface under a screen point, or nothing when the point is on the empty canvas. */
   public housePointAt(clientX: number, clientY: number) {
     if (!this.rayFromScreen(clientX, clientY)) return null;
     const targets: THREE.Object3D[] = [this.houseGroup];
     if (this.concreteGroup) targets.push(this.concreteGroup);
     if (this.groundMesh) targets.push(this.groundMesh);
-    const hit = this.raycaster.intersectObjects(targets, true).find((item) => this.hitIsVisible(item));
+    const lockLoft = this.loftLocked();
+    const hit = this.raycaster.intersectObjects(targets, true).find((item) => {
+      if (!this.hitIsVisible(item)) return false;
+      if (lockLoft && this.isLoftObject(item.object)) return false;
+      return true;
+    });
     if (!hit) return null;
     return this.pointFromHit(hit, false);
   }
