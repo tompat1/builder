@@ -91,6 +91,7 @@ import {
   LOFT_FLOORBOARD,
   curvedLoftStair,
   canSelectInteriorRoom,
+  groundIsLockedInLoft,
   loftEndPoint,
   loftEndRotation,
   loftIsGhosted,
@@ -1775,7 +1776,7 @@ export class HouseScene {
     }
     if (this.currentConfig.isFullscreen) return;
 
-    if (!this.outsideShell() && this.currentConfig.interactionMode === 'draw_wall') {
+    if (!this.outsideShell() && !this.groundLocked() && this.currentConfig.interactionMode === 'draw_wall') {
       const pt = this.housePointAt(e.clientX, e.clientY);
       if (pt) {
         const { hx, hz } = this.shellLimits();
@@ -1812,7 +1813,7 @@ export class HouseScene {
       return;
     }
 
-    if (!this.outsideShell() && this.currentConfig.interactionMode === 'place_utility') {
+    if (!this.outsideShell() && !this.groundLocked() && this.currentConfig.interactionMode === 'place_utility') {
       const existing = this.interiorGroup.children.find(c => c.userData.type === 'utility_core');
       if (existing && this.rayFromScreen(e.clientX, e.clientY)) {
         const coreHits = this.raycaster.intersectObject(existing, true);
@@ -10677,6 +10678,10 @@ export class HouseScene {
     return loftIsLockedInInterior(this.currentConfig.viewMode, this.currentConfig.loftView);
   }
 
+  private groundLocked(): boolean {
+    return groundIsLockedInLoft(this.currentConfig.viewMode, this.currentConfig.loftView);
+  }
+
   private isLoftObject(object: THREE.Object3D): boolean {
     let current: THREE.Object3D | null = object;
     while (current) {
@@ -10694,9 +10699,11 @@ export class HouseScene {
     if (this.concreteGroup) targets.push(this.concreteGroup);
     if (this.groundMesh) targets.push(this.groundMesh);
     const lockLoft = this.loftLocked();
+    const lockGround = this.groundLocked();
     const hit = this.raycaster.intersectObjects(targets, true).find((item) => {
       if (!this.hitIsVisible(item)) return false;
       if (lockLoft && this.isLoftObject(item.object)) return false;
+      if (lockGround && !this.isLoftObject(item.object)) return false;
       return true;
     });
     if (!hit) return null;

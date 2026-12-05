@@ -7,6 +7,7 @@ import {
   LOFT_MIN_ABOVE_FLOOR,
   canSelectInteriorRoom,
   doorFrameTop,
+  groundIsLockedInLoft,
   loftEndPoint,
   loftIsGhosted,
   loftIsLockedInInterior,
@@ -58,18 +59,23 @@ test('the interior loft is solid only while a loft room is being edited', () => 
   assert.equal(loftIsGhosted('blueprint', false), false);
 });
 
-test('ground-floor interior mode locks the loft so loft rooms are not selectable', () => {
+test('ground-floor interior mode locks the loft, and loft mode locks the ground-floor interior', () => {
   const loftY = loftJoistTop(5) + LOFT_FLOORBOARD;
   assert.equal(loftIsLockedInInterior('insida', false), true);
   assert.equal(loftIsLockedInInterior('insida', true), false);
   assert.equal(loftIsLockedInInterior('utsida', false), false);
 
-  // Ground-floor rooms remain selectable in interior mode; loft rooms are locked
+  assert.equal(groundIsLockedInLoft('insida', true), true);
+  assert.equal(groundIsLockedInLoft('insida', false), false);
+  assert.equal(groundIsLockedInLoft('utsida', true), false);
+
+  // Ground-floor interior mode: ground rooms selectable, loft rooms locked
   assert.equal(canSelectInteriorRoom(INTERIOR_FLOOR_TOP, 'insida', false), true);
   assert.equal(canSelectInteriorRoom(loftY, 'insida', false), false);
 
-  // Switching to loft view unlocks loft rooms for selection
+  // Loft mode: loft rooms selectable, ground-floor rooms ignored
   assert.equal(canSelectInteriorRoom(loftY, 'insida', true), true);
+  assert.equal(canSelectInteriorRoom(INTERIOR_FLOOR_TOP, 'insida', true), false);
 });
 
 const pulpet = { kind: 'shed', degrees: 12, anchor: 'front', minRear: 2.4 };

@@ -32,6 +32,17 @@ export function loftIsLockedInInterior(
   return viewMode === 'insida' && !loftView;
 }
 
+/**
+ * In loft mode (viewMode === 'insida' with loftView), the ground-floor interior
+ * is locked so only the loft deck and rooms on the loft can be interacted with.
+ */
+export function groundIsLockedInLoft(
+  viewMode: 'utsida' | 'insida' | 'blueprint',
+  loftView = false
+): boolean {
+  return viewMode === 'insida' && loftView;
+}
+
 /** Whether an interior room at height `roomY` can be hovered, selected, or dragged. */
 export function canSelectInteriorRoom(
   roomY: number,
@@ -39,6 +50,9 @@ export function canSelectInteriorRoom(
   loftView = false
 ): boolean {
   if (isLoftRoom(roomY) && loftIsLockedInInterior(viewMode, loftView)) {
+    return false;
+  }
+  if (!isLoftRoom(roomY) && groundIsLockedInLoft(viewMode, loftView)) {
     return false;
   }
   return true;
