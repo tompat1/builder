@@ -598,7 +598,7 @@ export class HouseScene {
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: true,
-      preserveDrawingBuffer: true,
+      preserveDrawingBuffer: false,
       powerPreference: 'high-performance'
     });
     this.renderer.setSize(container.clientWidth, container.clientHeight);
@@ -8970,22 +8970,24 @@ export class HouseScene {
     let visible = proj.z < 1 && x > -60 && x < width + 60 && y > -30 && y < height + 30;
 
     if (visible && occlude) {
+      // Analytic shell-box occlusion: excludes outsideAddition (terraces/saunas/canopies)
+      // and avoids 11–15 recursive triangle raycasts per frame on desktop.
+      const shell = this.timberShell();
+      const hw = (shell.widthM * this.shellNow.x) / 2 - 0.04;
+      const hd = (shell.depthM * this.shellNow.z) / 2 - 0.04;
+      const topH = (this.currentConfig.heightMm / 1000) * this.shellNow.y;
+      const shellBox = new THREE.Box3(
+        new THREE.Vector3(shell.x - hw, 0.05, shell.z - hd),
+        new THREE.Vector3(shell.x + hw, topH, shell.z + hd)
+      );
       const direction = placed.clone().sub(this.camera.position);
       const distance = direction.length();
       direction.normalize();
-      this.labelRaycaster.set(this.camera.position, direction);
-      this.labelRaycaster.far = Math.max(distance - 0.2, 0.01);
-      const blocked = this.labelRaycaster
-        .intersectObjects([this.wallsGroup, this.roofGroup], true)
-        .some((hit) => {
-          let cur: THREE.Object3D | null = hit.object;
-          while (cur) {
-            if (cur.userData?.outsideAddition) return false;
-            cur = cur.parent;
-          }
-          return true;
-        });
-      if (blocked) visible = false;
+      const ray = new THREE.Ray(this.camera.position, direction);
+      const hitPt = ray.intersectBox(shellBox, new THREE.Vector3());
+      if (hitPt && hitPt.distanceTo(this.camera.position) < Math.max(distance - 0.2, 0.01)) {
+        visible = false;
+      }
     }
 
     return { x, y, visible };

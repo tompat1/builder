@@ -106,5 +106,5 @@ test('3D dimensions draw both width and depth lines outside any terrace deck and
   assert.match(dimLines, /dimensionAnchors\.set\('widthDeck'/);
   assert.match(dimLines, /dimensionAnchors\.set\('depthLeft'/);
   assert.match(dimLines, /dimensionAnchors\.set\('depthRight'/);
-  assert.match(scene, /if \(cur\.userData\?\.outsideAddition\) return false;/);
+  assert.match(scene, /ray\.intersectBox\(shellBox/);
 });

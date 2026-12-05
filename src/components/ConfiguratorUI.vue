@@ -141,7 +141,7 @@
     <aside
       v-if="!store.isFullscreen && !store.framingWalkthrough"
       id="config-panel"
-      class="pointer-events-auto z-40 mt-auto flex w-full flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white/95 shadow-xl backdrop-blur-md max-[1179px]:max-h-[min(68dvh,calc(100dvh-11rem))] min-[1180px]:absolute min-[1180px]:bottom-[max(1.5rem,env(safe-area-inset-bottom))] min-[1180px]:right-6 min-[1180px]:top-auto min-[1180px]:max-h-[calc(100dvh-7.5rem)] min-[1180px]:justify-between"
+      class="pointer-events-auto z-40 mt-auto flex w-full flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white/[0.98] shadow-xl max-[1179px]:max-h-[min(68dvh,calc(100dvh-11rem))] min-[1180px]:absolute min-[1180px]:bottom-[max(1.5rem,env(safe-area-inset-bottom))] min-[1180px]:right-6 min-[1180px]:top-auto min-[1180px]:max-h-[calc(100dvh-7.5rem)] min-[1180px]:justify-between"
       :data-panel-cols="panelSingleColumn ? '1' : 'multi'"
       :style="panelInlineStyle"
       :aria-label="t('panel.label')"

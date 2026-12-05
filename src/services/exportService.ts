@@ -4,6 +4,8 @@
  */
 
 export function exportRenderedImage(canvas: HTMLCanvasElement, filename = 'house-render.png'): void {
+  const scene = (window as unknown as { __houseScene?: { renderStill?: () => void } }).__houseScene;
+  scene?.renderStill?.();
   const dataUrl = canvas.toDataURL('image/png');
   const link = document.createElement('a');
   link.download = filename;
