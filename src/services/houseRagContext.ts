@@ -199,6 +199,83 @@ export interface HouseWallOpeningsSummary {
   upperWindows: string[];
 }
 
+export interface HouseMaterialTakeoff {
+  facadeWood: {
+    grossWallSqM: number;
+    openingsDeductSqM: number;
+    concreteDeductSqM: number;
+    netFacadeSqM: number;
+    withWasteSqM: number;
+    boardSizeId: string;
+    claddingLm: number;
+    coverBattenLm: number;
+    furringBattenLm: number;
+  };
+  framingAndScaffolding: {
+    wallStudCount: number;
+    wallStudLm: number;
+    floorJoistCount: number;
+    floorJoistLm: number;
+    loftJoistCount: number;
+    loftJoistLm: number;
+    roofRafterCount: number;
+    roofRafterLm: number;
+    totalStructuralBeamsCount: number;
+    scaffoldingAreaSqM: number;
+    scaffoldingBaysCount: number;
+    scaffoldingLevels: number;
+  };
+  plasterboards: {
+    interiorWallSqM: number;
+    interiorCeilingSqM: number;
+    totalDrywallSqM: number;
+    boards1200x2400: number;
+    boards900x2400: number;
+  };
+  flooringAndCellplastic: {
+    groundFloorSqM: number;
+    floorChipboardSqM: number;
+    floorChipboardSheets: number;
+    finishedFloorSqM: number;
+    loftFloorboardLm: number;
+    cellplasticSqM: number;
+    cellplasticThicknessMm: number;
+    cellplasticVolumeM3: number;
+    cellplasticSheets100mm: number;
+  };
+  insulation: {
+    wallInsulationSqM: number;
+    wallInsulationVolumeM3: number;
+    roofInsulationSqM: number;
+    roofInsulationVolumeM3: number;
+    floorWoolSqM: number;
+    floorWoolVolumeM3: number;
+    totalMineralWoolSqM: number;
+    totalMineralWoolVolumeM3: number;
+    vapourBarrierSqM: number;
+    windBarrierSqM: number;
+  };
+  terraceAndSauna: {
+    terraceAreaSqM: number;
+    deckingBoardsLm: number;
+    terraceJoistCount: number;
+    terraceJoistLm: number;
+    terraceScrewsCount: number;
+    terraceRoofSqM: number;
+    hasSauna: boolean;
+    saunaFootprintSqM: number;
+    saunaExteriorCladdingSqM: number;
+    saunaExteriorCladdingLm: number;
+    saunaInteriorPanelSqM: number;
+    saunaFoilBarrierSqM: number;
+    saunaInsulationSqM: number;
+    saunaBenchTimberLm: number;
+    hasShed: boolean;
+    shedFootprintSqM: number;
+    shedCladdingSqM: number;
+  };
+}
+
 export interface HouseRagMetrics {
   widthM: number;
   depthM: number;
@@ -234,6 +311,7 @@ export interface HouseRagMetrics {
   loftRoomsCount: number;
   enabledLights: string[];
   totalPrice: number;
+  bom: HouseMaterialTakeoff;
 }
 
 export interface HouseRagChunk {
@@ -266,6 +344,31 @@ function fmtCm(n: number): string {
 function fmtSqM(n: number, lang: RagLang): string {
   const s = n.toFixed(1);
   return lang === 'sv' ? `${s.replace('.', ',')} m²` : `${s} m²`;
+}
+
+function fmtM3(n: number, lang: RagLang): string {
+  const s = n.toFixed(1);
+  return lang === 'sv' ? `${s.replace('.', ',')} m³` : `${s} m³`;
+}
+
+function fmtLm(n: number, lang: RagLang): string {
+  return lang === 'sv' ? `${Math.round(n)} lpm` : `${Math.round(n)} lm`;
+}
+
+function claddingEffectiveCoverM(sizeId: string): number {
+  switch (sizeId) {
+    case '22x95': return 0.085;
+    case '22x120': return 0.11;
+    case '22x170': return 0.16;
+    case '22x145':
+    default: return 0.135;
+  }
+}
+
+function saunaCabinTarget(size?: string): { w: number; d: number } {
+  if (size === 'compact') return { w: 1.8, d: 1.6 };
+  if (size === 'large') return { w: 2.6, d: 2.2 };
+  return { w: 2.2, d: 2.0 };
 }
 
 function fmtPrice(n: number, lang: RagLang): string {
@@ -550,6 +653,236 @@ export function computeHouseRagMetrics(snapshot: HouseRagSnapshot): HouseRagMetr
     .filter(([, on]) => Boolean(on))
     .map(([key]) => key);
 
+  // ── Live Bill of Materials (BOM) takeoff ──────────────────────────────
+  const perimeterM = 2 * (widthM + depthM);
+  const cosPitch = Math.max(0.5, Math.cos(pitchRad));
+  const avgWallTopM = isGableRoof(roofType)
+    ? (widthM * wallPlateM + depthM * ((wallPlateM + ridgeHeightM) / 2)) / (widthM + depthM)
+    : (highWallM + lowWallM) / 2;
+  const avgFramedWallH = Math.max(2.0, avgWallTopM - WALL_BASE);
+  const grossWallSqM = round1(perimeterM * avgFramedWallH);
+  const openingsDeductSqM = round1(windowsCount * 1.15 + doorsCount * 1.95 + gatesCount * 5.2);
+  const concreteDeductSqM = snapshot.concreteBase
+    ? round1(2 * ((snapshot.concreteWidthMm + snapshot.concreteDepthMm) / 1000) * (snapshot.concreteHeightMm / 1000))
+    : 0;
+  const netFacadeSqM = round1(Math.max(0, grossWallSqM - concreteDeductSqM - openingsDeductSqM));
+  const withWasteSqM = round1(netFacadeSqM * 1.1);
+  const coverM = claddingEffectiveCoverM(snapshot.claddingSizeId);
+  const claddingLm = Math.ceil(withWasteSqM / coverM);
+  const coverBattenLm = snapshot.panelOrientation === 'staende' ? claddingLm : 0;
+  const furringBattenLm = Math.ceil(withWasteSqM / 0.6);
+
+  // Framing beams & scaffolding
+  const wallStudCount = Math.ceil(perimeterM / 0.6) + 8 + (doorsCount + windowsCount + gatesCount) * 2;
+  const wallStudLm = Math.ceil((wallStudCount * avgFramedWallH + perimeterM * 3) * 1.1);
+  const floorJoistCount = Math.ceil(widthM / 0.6) + 1;
+  const floorJoistLm = Math.ceil((floorJoistCount * depthM + perimeterM) * 1.08);
+
+  let loftJoistCount = 0;
+  let loftJoistLm = 0;
+  if (snapshot.hasLoft && loftAreaSqM > 0) {
+    const bounds = loftDeckBounds(
+      widthM,
+      depthM,
+      loftAreaSqM,
+      snapshot.loftPlacement,
+      snapshot.loftCount === 'tva',
+      snapshot.concreteBase
+    );
+    const lW = Math.max(0.8, bounds.maxX - bounds.minX);
+    const lD = Math.max(0.8, bounds.maxZ - bounds.minZ);
+    const joistSpan = Math.min(lW, lD);
+    const joistRun = Math.max(lW, lD);
+    loftJoistCount = Math.ceil(joistRun / 0.6) + 1;
+    loftJoistLm = Math.ceil((loftJoistCount * joistSpan + joistRun * 2) * 1.08);
+  }
+
+  const overhangM = snapshot.flushRoof ? 0.05 : 0.45;
+  const rafterSpan = roofType === 'pulpettak' && widthFall ? widthM : depthM;
+  const rafterRun = roofType === 'pulpettak' && widthFall ? depthM : widthM;
+  const rafterLengthM = rafterSpan / cosPitch + overhangM * 2;
+  const roofRafterCount = Math.ceil(rafterRun / 0.6) + 1;
+  const roofRafterLm = Math.ceil(roofRafterCount * rafterLengthM * 1.08);
+  const totalStructuralBeamsCount = wallStudCount + floorJoistCount + loftJoistCount + roofRafterCount;
+
+  const scaffoldingBaysCount =
+    Math.ceil((widthM + 1.4) / 3.07) * 2 + Math.ceil((depthM + 1.4) / 3.07) * 2;
+  const scaffoldingLevels = Math.max(1, Math.ceil((heightM - 1.2) / 2.0));
+  const scaffoldingAreaSqM = round1((perimeterM + 4 * 1.4) * Math.max(2.5, heightM));
+
+  // Plasterboards (interior drywall)
+  const interiorPerimeterM = 2 * (interiorW + interiorD);
+  const exteriorInnerWallSqM = Math.max(0, interiorPerimeterM * Math.max(2.0, avgFramedWallH - 0.15) - openingsDeductSqM);
+  const partitionWallSqM = rooms.reduce((sum, r) => sum + (r.w + r.d) * 2.4 * 2, 0);
+  const interiorWallSqM = round1(exteriorInnerWallSqM + partitionWallSqM);
+  const interiorCeilingSqM = round1(interiorGroundSqM / cosPitch + (snapshot.hasLoft ? loftAreaSqM : 0));
+  const totalDrywallSqM = round1((interiorWallSqM + interiorCeilingSqM) * 1.1);
+  const boards1200x2400 = Math.ceil(totalDrywallSqM / 2.88);
+  const boards900x2400 = Math.ceil(totalDrywallSqM / 2.16);
+
+  // Flooring panels & EPS cellplastic
+  const floorChipboardSqM = round1(interiorGroundSqM * 1.1);
+  const floorChipboardSheets = Math.ceil(floorChipboardSqM / 1.488);
+  const finishedFloorSqM = round1((interiorGroundSqM + loftAreaSqM) * 1.1);
+  const loftFloorboardLm = snapshot.hasLoft && loftAreaSqM > 0 ? Math.ceil((loftAreaSqM * 1.1) / 0.112) : 0;
+  const cellplasticSqM = round1(footprintSqM * 1.05);
+  const cellplasticThicknessMm = 300;
+  const cellplasticVolumeM3 = round1(cellplasticSqM * (cellplasticThicknessMm / 1000));
+  const cellplasticSheets100mm = Math.ceil((cellplasticSqM * 3) / 0.72);
+
+  // Mineral wool insulation & barriers
+  const wallInsulationSqM = round1(netFacadeSqM * 1.08);
+  const wallInsulationVolumeM3 = round1(wallInsulationSqM * 0.19);
+  const roofInsulationSqM = round1((footprintSqM / cosPitch) * 1.08);
+  const roofInsulationVolumeM3 = round1(roofInsulationSqM * 0.22);
+  const floorWoolSqM = round1((interiorGroundSqM + loftAreaSqM) * 1.08);
+  const floorWoolVolumeM3 = round1(interiorGroundSqM * 1.08 * 0.195 + loftAreaSqM * 1.08 * 0.095);
+  const totalMineralWoolSqM = round1(wallInsulationSqM + roofInsulationSqM + floorWoolSqM);
+  const totalMineralWoolVolumeM3 = round1(wallInsulationVolumeM3 + roofInsulationVolumeM3 + floorWoolVolumeM3);
+  const vapourBarrierSqM = round1((wallInsulationSqM + roofInsulationSqM) * 1.15);
+  const windBarrierSqM = round1((wallInsulationSqM + roofInsulationSqM) * 1.15);
+
+  // Terrace, Sauna & Shed takeoff
+  let terraceJoistCount = 0;
+  let terraceJoistLmRaw = 0;
+  let terraceRoofSqMRaw = 0;
+  let hasSauna = snapshot.sizeId === 'size-sauna';
+  let saunaFootprintSqMRaw = 0;
+  let saunaExtWallSqMRaw = 0;
+  let saunaIntAreaSqMRaw = 0;
+  let saunaBenchLmRaw = 0;
+  let hasShed = false;
+  let shedFootprintSqMRaw = 0;
+  let shedCladdingSqMRaw = 0;
+
+  for (const deck of snapshot.terraces ?? []) {
+    const wallSpan = deck.side === 'front' || deck.side === 'back' ? widthM : depthM;
+    const run = deck.span === 'door' ? Math.min(2.2, wallSpan) : wallSpan;
+    const area = run * deck.depth;
+    const joists = Math.ceil(run / 0.6) + 1;
+    terraceJoistCount += joists;
+    terraceJoistLmRaw += (joists * deck.depth + run * 2) * 1.1;
+    if (deck.roof) terraceRoofSqMRaw += area * 1.1;
+
+    if (deck.building === 'sauna') {
+      hasSauna = true;
+      const target = saunaCabinTarget(deck.buildingSize);
+      const bW = Math.min(run * 0.85, Math.max(1.3, target.w));
+      const bD = Math.min(deck.depth, Math.max(1.5, target.d));
+      const cabinH = 2.35;
+      const intH = 2.1;
+      saunaFootprintSqMRaw += bW * bD;
+      saunaExtWallSqMRaw += Math.max(4, 2 * (bW + bD) * cabinH - 1.8);
+      saunaIntAreaSqMRaw += 2 * (Math.max(0.8, bW - 0.24) + Math.max(0.8, bD - 0.24)) * intH + bW * bD;
+      saunaBenchLmRaw += Math.max(bW, bD) * 2 * 6 * 1.1;
+    } else if (deck.building === 'shed') {
+      hasShed = true;
+      const bW = Math.min(run * 0.85, 2.2);
+      const bD = Math.min(deck.depth, 2.0);
+      shedFootprintSqMRaw += bW * bD;
+      shedCladdingSqMRaw += Math.max(4, 2 * (bW + bD) * 2.35 - 1.8) * 1.1;
+    }
+  }
+
+  if (snapshot.sizeId === 'size-sauna' && saunaFootprintSqMRaw === 0) {
+    const sW = Math.max(1.8, interiorW * 0.55);
+    const sD = Math.max(1.6, interiorD);
+    saunaFootprintSqMRaw = sW * sD;
+    saunaExtWallSqMRaw = netFacadeSqM;
+    saunaIntAreaSqMRaw = 2 * (sW + sD) * 2.15 + sW * sD;
+    saunaBenchLmRaw = Math.max(sW, sD) * 2 * 6 * 1.1;
+  }
+
+  const deckingBoardsLm = terraceTotalSqM > 0 ? Math.ceil(terraceTotalSqM * 1.1 * 8.0) : 0;
+  const terraceJoistLm = Math.ceil(terraceJoistLmRaw);
+  const terraceScrewsCount = terraceTotalSqM > 0 ? Math.ceil(terraceTotalSqM * 38) : 0;
+  const terraceRoofSqM = round1(terraceRoofSqMRaw);
+
+  const saunaFootprintSqM = round1(saunaFootprintSqMRaw);
+  const saunaExteriorCladdingSqM = round1(saunaExtWallSqMRaw * 1.1);
+  const saunaExteriorCladdingLm = Math.ceil(saunaExteriorCladdingSqM / coverM);
+  const saunaInteriorPanelSqM = round1(saunaIntAreaSqMRaw * 1.1);
+  const saunaFoilBarrierSqM = round1(saunaIntAreaSqMRaw * 1.15);
+  const saunaInsulationSqM = round1(saunaIntAreaSqMRaw * 1.08);
+  const saunaBenchTimberLm = Math.ceil(saunaBenchLmRaw);
+
+  const bom: HouseMaterialTakeoff = {
+    facadeWood: {
+      grossWallSqM,
+      openingsDeductSqM,
+      concreteDeductSqM,
+      netFacadeSqM,
+      withWasteSqM,
+      boardSizeId: snapshot.claddingSizeId,
+      claddingLm,
+      coverBattenLm,
+      furringBattenLm
+    },
+    framingAndScaffolding: {
+      wallStudCount,
+      wallStudLm,
+      floorJoistCount,
+      floorJoistLm,
+      loftJoistCount,
+      loftJoistLm,
+      roofRafterCount,
+      roofRafterLm,
+      totalStructuralBeamsCount,
+      scaffoldingAreaSqM,
+      scaffoldingBaysCount,
+      scaffoldingLevels
+    },
+    plasterboards: {
+      interiorWallSqM,
+      interiorCeilingSqM,
+      totalDrywallSqM,
+      boards1200x2400,
+      boards900x2400
+    },
+    flooringAndCellplastic: {
+      groundFloorSqM: interiorGroundSqM,
+      floorChipboardSqM,
+      floorChipboardSheets,
+      finishedFloorSqM,
+      loftFloorboardLm,
+      cellplasticSqM,
+      cellplasticThicknessMm,
+      cellplasticVolumeM3,
+      cellplasticSheets100mm
+    },
+    insulation: {
+      wallInsulationSqM,
+      wallInsulationVolumeM3,
+      roofInsulationSqM,
+      roofInsulationVolumeM3,
+      floorWoolSqM,
+      floorWoolVolumeM3,
+      totalMineralWoolSqM,
+      totalMineralWoolVolumeM3,
+      vapourBarrierSqM,
+      windBarrierSqM
+    },
+    terraceAndSauna: {
+      terraceAreaSqM: terraceTotalSqM,
+      deckingBoardsLm,
+      terraceJoistCount,
+      terraceJoistLm,
+      terraceScrewsCount,
+      terraceRoofSqM,
+      hasSauna,
+      saunaFootprintSqM,
+      saunaExteriorCladdingSqM,
+      saunaExteriorCladdingLm,
+      saunaInteriorPanelSqM,
+      saunaFoilBarrierSqM,
+      saunaInsulationSqM,
+      saunaBenchTimberLm,
+      hasShed,
+      shedFootprintSqM: round1(shedFootprintSqMRaw),
+      shedCladdingSqM: round1(shedCladdingSqMRaw)
+    }
+  };
+
   return {
     widthM: round2(widthM),
     depthM: round2(depthM),
@@ -584,7 +917,8 @@ export function computeHouseRagMetrics(snapshot: HouseRagSnapshot): HouseRagMetr
     groundRoomsCount,
     loftRoomsCount,
     enabledLights,
-    totalPrice: snapshot.totalPrice
+    totalPrice: snapshot.totalPrice,
+    bom
   };
 }
 
@@ -665,6 +999,44 @@ export function buildHouseRagChunks(
     ? `Beräknat totalpris för nuvarande 3D-konfiguration: ${fmtPrice(metrics.totalPrice, lang)} (inkl. moms). Priset omfattar stomme (${snapshot.sizeName}), tak (${snapshot.roofName}), ${metrics.hasLoft ? `loft (${fmtSqM(metrics.loftAreaSqM, lang)}), ` : ''}${metrics.windowsCount} fönster, ${metrics.doorsCount} dörrar${snapshot.terraces.length ? ` och ${snapshot.terraces.length} altan(er)` : ''}.`
     : `Estimated total price for the current 3D configuration: ${fmtPrice(metrics.totalPrice, lang)} (incl. VAT). Includes shell (${snapshot.sizeName}), roof (${snapshot.roofName}), ${metrics.hasLoft ? `loft (${fmtSqM(metrics.loftAreaSqM, lang)}), ` : ''}${metrics.windowsCount} windows, ${metrics.doorsCount} doors${snapshot.terraces.length ? `, and ${snapshot.terraces.length} terrace(s)` : ''}.`;
 
+  const { bom } = metrics;
+
+  const bomFacadeText = sv
+    ? `Fasadpanel & yttervirke (inkl. 10 % spill): brutto väggyta ${fmtSqM(bom.facadeWood.grossWallSqM, lang)}, avdrag öppningar ${fmtSqM(bom.facadeWood.openingsDeductSqM, lang)}${bom.facadeWood.concreteDeductSqM > 0 ? ` och betongstomme ${fmtSqM(bom.facadeWood.concreteDeductSqM, lang)}` : ''}, netto fasadyta ${fmtSqM(bom.facadeWood.netFacadeSqM, lang)}. Att köpa (${bom.facadeWood.boardSizeId} mm ${snapshot.panelOrientation === 'liggande' ? 'liggande' : 'stående'} panel): ca ${fmtSqM(bom.facadeWood.withWasteSqM, lang)} ≈ ${fmtLm(bom.facadeWood.claddingLm, lang)}.${bom.facadeWood.coverBattenLm > 0 ? ` Lockläkt (22×45 mm): ca ${fmtLm(bom.facadeWood.coverBattenLm, lang)}.` : ''} Spikläkt (28×70 mm cc 600): ca ${fmtLm(bom.facadeWood.furringBattenLm, lang)}.`
+    : `Facade wood & cladding (incl. 10% waste): gross wall area ${fmtSqM(bom.facadeWood.grossWallSqM, lang)}, minus openings ${fmtSqM(bom.facadeWood.openingsDeductSqM, lang)}${bom.facadeWood.concreteDeductSqM > 0 ? ` and concrete base ${fmtSqM(bom.facadeWood.concreteDeductSqM, lang)}` : ''}, net timber facade ${fmtSqM(bom.facadeWood.netFacadeSqM, lang)}. To buy (${bom.facadeWood.boardSizeId} mm ${snapshot.panelOrientation === 'liggande' ? 'horizontal' : 'vertical'} cladding): approx. ${fmtSqM(bom.facadeWood.withWasteSqM, lang)} ≈ ${fmtLm(bom.facadeWood.claddingLm, lang)}.${bom.facadeWood.coverBattenLm > 0 ? ` Cover battens (22×45 mm): approx. ${fmtLm(bom.facadeWood.coverBattenLm, lang)}.` : ''} Furring battens (28×70 mm @ cc 600 mm): approx. ${fmtLm(bom.facadeWood.furringBattenLm, lang)}.`;
+
+  const bomFramingText = sv
+    ? `Stomvirke, reglar & byggställning: totalt ca ${bom.framingAndScaffolding.totalStructuralBeamsCount} st huvudreglar/bjälkar (C24 cc 600 mm) — ytterväggsreglar 45×145 mm: ${bom.framingAndScaffolding.wallStudCount} st (${fmtLm(bom.framingAndScaffolding.wallStudLm, lang)} inkl. syll/hammarband); golvbjälklag 45×195 mm: ${bom.framingAndScaffolding.floorJoistCount} st (${fmtLm(bom.framingAndScaffolding.floorJoistLm, lang)}); ${bom.framingAndScaffolding.loftJoistCount > 0 ? `loftbjälklag 45×195 mm: ${bom.framingAndScaffolding.loftJoistCount} st (${fmtLm(bom.framingAndScaffolding.loftJoistLm, lang)}); ` : ''}takbjälkar/takstolar 45×195–220 mm: ${bom.framingAndScaffolding.roofRafterCount} st (${fmtLm(bom.framingAndScaffolding.roofRafterLm, lang)}). Byggställning runt hela huset: ca ${fmtSqM(bom.framingAndScaffolding.scaffoldingAreaSqM, lang)} fasadställning (${bom.framingAndScaffolding.scaffoldingBaysCount} st 3,07 m-fack i ${bom.framingAndScaffolding.scaffoldingLevels} bomlag/nivåer).`
+    : `Structural framing beams & scaffolding: approx. ${bom.framingAndScaffolding.totalStructuralBeamsCount} main structural members (C24 @ cc 600 mm) — wall studs 45×145 mm: ${bom.framingAndScaffolding.wallStudCount} pcs (${fmtLm(bom.framingAndScaffolding.wallStudLm, lang)} incl. sill & double top plate); floor joists 45×195 mm: ${bom.framingAndScaffolding.floorJoistCount} pcs (${fmtLm(bom.framingAndScaffolding.floorJoistLm, lang)}); ${bom.framingAndScaffolding.loftJoistCount > 0 ? `loft joists 45×195 mm: ${bom.framingAndScaffolding.loftJoistCount} pcs (${fmtLm(bom.framingAndScaffolding.loftJoistLm, lang)}); ` : ''}roof rafters 45×195–220 mm: ${bom.framingAndScaffolding.roofRafterCount} pcs (${fmtLm(bom.framingAndScaffolding.roofRafterLm, lang)}). Facade scaffolding around the full perimeter: approx. ${fmtSqM(bom.framingAndScaffolding.scaffoldingAreaSqM, lang)} (${bom.framingAndScaffolding.scaffoldingBaysCount} modular 3.07 m bays across ${bom.framingAndScaffolding.scaffoldingLevels} working level(s)).`;
+
+  const bomDrywallFloorText = sv
+    ? `Gipsskivor, golvskivor & cellplast (inkl. spill): invändiga väggar ${fmtSqM(bom.plasterboards.interiorWallSqM, lang)} + innertak ${fmtSqM(bom.plasterboards.interiorCeilingSqM, lang)} = ${fmtSqM(bom.plasterboards.totalDrywallSqM, lang)} gips (13 mm), dvs ca ${bom.plasterboards.boards1200x2400} st standard gipsskivor (1200×2400 mm) eller ${bom.plasterboards.boards900x2400} st ergoskivor (900×2400 mm). Golvspånskivor 22 mm (620×2400 mm): ca ${fmtSqM(bom.flooringAndCellplastic.floorChipboardSqM, lang)} = ${bom.flooringAndCellplastic.floorChipboardSheets} skivor. Ytgolv (parkett/trägolv inkl. loft): ca ${fmtSqM(bom.flooringAndCellplastic.finishedFloorSqM, lang)}.${bom.flooringAndCellplastic.loftFloorboardLm > 0 ? ` Loftgolv 28×120 mm spontat: ca ${fmtLm(bom.flooringAndCellplastic.loftFloorboardLm, lang)}.` : ''} Cellplast (EPS S80/S100 i golv/platta, ${bom.flooringAndCellplastic.cellplasticThicknessMm} mm = 3×100 mm): ${fmtSqM(bom.flooringAndCellplastic.cellplasticSqM, lang)} yta = ${fmtM3(bom.flooringAndCellplastic.cellplasticVolumeM3, lang)} ≈ ${bom.flooringAndCellplastic.cellplasticSheets100mm} st 100 mm-skivor (600×1200 mm).`
+    : `Plasterboards, flooring panels & EPS cellplastic (incl. waste): interior walls ${fmtSqM(bom.plasterboards.interiorWallSqM, lang)} + ceilings ${fmtSqM(bom.plasterboards.interiorCeilingSqM, lang)} = ${fmtSqM(bom.plasterboards.totalDrywallSqM, lang)} drywall (13 mm) — approx. ${bom.plasterboards.boards1200x2400} standard plasterboards (1200×2400 mm) or ${bom.plasterboards.boards900x2400} ergonomic boards (900×2400 mm). Flooring subfloor chipboard panels (22×620×2400 mm): approx. ${fmtSqM(bom.flooringAndCellplastic.floorChipboardSqM, lang)} = ${bom.flooringAndCellplastic.floorChipboardSheets} panels. Finished flooring (ground + loft): approx. ${fmtSqM(bom.flooringAndCellplastic.finishedFloorSqM, lang)}.${bom.flooringAndCellplastic.loftFloorboardLm > 0 ? ` Loft floorboards (28×120 mm): approx. ${fmtLm(bom.flooringAndCellplastic.loftFloorboardLm, lang)}.` : ''} Floor EPS cellplastic insulation (${bom.flooringAndCellplastic.cellplasticThicknessMm} mm = 3×100 mm layers): ${fmtSqM(bom.flooringAndCellplastic.cellplasticSqM, lang)} area = ${fmtM3(bom.flooringAndCellplastic.cellplasticVolumeM3, lang)} ≈ ${bom.flooringAndCellplastic.cellplasticSheets100mm} sheets of 100×600×1200 mm EPS.`;
+
+  const bomInsulationText = sv
+    ? `Isolering (mineralull) & tätskikt (inkl. 8 % spill): ytterväggar (145+45 = 190 mm): ${fmtSqM(bom.insulation.wallInsulationSqM, lang)} (${fmtM3(bom.insulation.wallInsulationVolumeM3, lang)}); tak/snedtak (220 mm): ${fmtSqM(bom.insulation.roofInsulationSqM, lang)} (${fmtM3(bom.insulation.roofInsulationVolumeM3, lang)}); träbjälklag/golv (195 mm + 95 mm loft): ${fmtSqM(bom.insulation.floorWoolSqM, lang)} (${fmtM3(bom.insulation.floorWoolVolumeM3, lang)}). Totalt mineralull: ${fmtSqM(bom.insulation.totalMineralWoolSqM, lang)} (${fmtM3(bom.insulation.totalMineralWoolVolumeM3, lang)}). Ångspärr/byggfolie (inkl. 15 % överlapp): ca ${fmtSqM(bom.insulation.vapourBarrierSqM, lang)}. Vindskyddsduk: ca ${fmtSqM(bom.insulation.windBarrierSqM, lang)}.`
+    : `Mineral wool insulation & membranes (incl. 8% waste): exterior walls (145+45 = 190 mm): ${fmtSqM(bom.insulation.wallInsulationSqM, lang)} (${fmtM3(bom.insulation.wallInsulationVolumeM3, lang)}); roof/ceiling (220 mm): ${fmtSqM(bom.insulation.roofInsulationSqM, lang)} (${fmtM3(bom.insulation.roofInsulationVolumeM3, lang)}); timber floor/loft joists (195 mm + 95 mm loft): ${fmtSqM(bom.insulation.floorWoolSqM, lang)} (${fmtM3(bom.insulation.floorWoolVolumeM3, lang)}). Total mineral wool: ${fmtSqM(bom.insulation.totalMineralWoolSqM, lang)} (${fmtM3(bom.insulation.totalMineralWoolVolumeM3, lang)}). Vapour barrier film (incl. 15% overlap): approx. ${fmtSqM(bom.insulation.vapourBarrierSqM, lang)}. Wind barrier membrane: approx. ${fmtSqM(bom.insulation.windBarrierSqM, lang)}.`;
+
+  const terraceBomPart = bom.terraceAndSauna.terraceAreaSqM > 0
+    ? (sv
+      ? `Altan (${fmtSqM(bom.terraceAndSauna.terraceAreaSqM, lang)}): trallvirke 28×120 mm NTR-AB ca ${fmtLm(bom.terraceAndSauna.deckingBoardsLm, lang)} (inkl. 10 % spill), altanreglar 45×145 mm cc 600 + bärlinor: ${bom.terraceAndSauna.terraceJoistCount} reglar (totalt ca ${fmtLm(bom.terraceAndSauna.terraceJoistLm, lang)}), trallskruv ca ${bom.terraceAndSauna.terraceScrewsCount} st.${bom.terraceAndSauna.terraceRoofSqM > 0 ? ` Altantak: ca ${fmtSqM(bom.terraceAndSauna.terraceRoofSqM, lang)}.` : ''}`
+      : `Terrace (${fmtSqM(bom.terraceAndSauna.terraceAreaSqM, lang)}): 28×120 mm decking boards approx. ${fmtLm(bom.terraceAndSauna.deckingBoardsLm, lang)} (incl. 10% waste), 45×145 mm joists @ cc 600 mm + carrier beams: ${bom.terraceAndSauna.terraceJoistCount} joists (approx. ${fmtLm(bom.terraceAndSauna.terraceJoistLm, lang)} total), decking screws approx. ${bom.terraceAndSauna.terraceScrewsCount} pcs.${bom.terraceAndSauna.terraceRoofSqM > 0 ? ` Terrace roof area: approx. ${fmtSqM(bom.terraceAndSauna.terraceRoofSqM, lang)}.` : ''}`)
+    : (sv ? 'Ingen altan är tillagd just nu.' : 'No terrace is currently added.');
+
+  const saunaBomPart = bom.terraceAndSauna.hasSauna
+    ? (sv
+      ? ` Bastu (ca ${fmtSqM(bom.terraceAndSauna.saunaFootprintSqM, lang)}): ytterpanel ca ${fmtSqM(bom.terraceAndSauna.saunaExteriorCladdingSqM, lang)} (${fmtLm(bom.terraceAndSauna.saunaExteriorCladdingLm, lang)}), invändig bastupanel i asp/al ca ${fmtSqM(bom.terraceAndSauna.saunaInteriorPanelSqM, lang)}, bastufolie (aluminium) ca ${fmtSqM(bom.terraceAndSauna.saunaFoilBarrierSqM, lang)}, bastuisolering (70–95 mm) ca ${fmtSqM(bom.terraceAndSauna.saunaInsulationSqM, lang)}, lavvirke i asp (28×90 mm, 2 nivåer) ca ${fmtLm(bom.terraceAndSauna.saunaBenchTimberLm, lang)}.`
+      : ` Sauna (approx. ${fmtSqM(bom.terraceAndSauna.saunaFootprintSqM, lang)}): exterior cladding approx. ${fmtSqM(bom.terraceAndSauna.saunaExteriorCladdingSqM, lang)} (${fmtLm(bom.terraceAndSauna.saunaExteriorCladdingLm, lang)}), interior aspen/alder sauna panelling approx. ${fmtSqM(bom.terraceAndSauna.saunaInteriorPanelSqM, lang)}, aluminium foil vapour barrier approx. ${fmtSqM(bom.terraceAndSauna.saunaFoilBarrierSqM, lang)}, sauna mineral wool insulation (70–95 mm) approx. ${fmtSqM(bom.terraceAndSauna.saunaInsulationSqM, lang)}, aspen bench timber (28×90 mm, 2 tiers) approx. ${fmtLm(bom.terraceAndSauna.saunaBenchTimberLm, lang)}.`)
+    : (sv ? ' Ingen bastu är vald just nu (kan läggas till på altanen under fliken Altan eller via husmodellen Bastu).' : ' No sauna is currently added (you can add one on a terrace under the Terrace tab or choose the Sauna model).');
+
+  const shedBomPart = bom.terraceAndSauna.hasShed
+    ? (sv
+      ? ` Förråd på altan (${fmtSqM(bom.terraceAndSauna.shedFootprintSqM, lang)}): ytterpanel ca ${fmtSqM(bom.terraceAndSauna.shedCladdingSqM, lang)}.`
+      : ` Terrace shed (${fmtSqM(bom.terraceAndSauna.shedFootprintSqM, lang)}): exterior cladding approx. ${fmtSqM(bom.terraceAndSauna.shedCladdingSqM, lang)}.`)
+    : '';
+
+  const bomTerraceSaunaText = `${terraceBomPart}${saunaBomPart}${shedBomPart}`;
+
   const chunks: HouseRagChunk[] = [
     {
       id: 'house-area',
@@ -721,6 +1093,41 @@ export function buildHouseRagChunks(
       title: sv ? 'Totalpris & specifikation' : 'Total Price & Summary',
       text: priceText,
       keywords: ['price', 'cost', 'pris', 'kostar', 'kostnad', 'total', 'budget', 'sek', 'kr', 'vat', 'moms']
+    },
+    {
+      id: 'bom-facade-cladding',
+      topic: 'bom-facade',
+      title: sv ? 'Materialåtgång: Fasadpanel & läkt' : 'Materials: Facade Wood & Cladding',
+      text: bomFacadeText,
+      keywords: ['facade', 'fasad', 'fasadpanel', 'cladding', 'panel', 'wood', 'virke', 'tra', 'lakt', 'locklakt', 'spiklakt', 'batten', 'buy', 'kopa', 'material', 'bom', 'takeoff', 'how much', 'hur mycket']
+    },
+    {
+      id: 'bom-framing-scaffolding',
+      topic: 'bom-framing',
+      title: sv ? 'Materialåtgång: Reglar, stomme & byggställning' : 'Materials: Framing Beams & Scaffolding',
+      text: bomFramingText,
+      keywords: ['beam', 'beams', 'stud', 'studs', 'joist', 'joists', 'rafter', 'rafters', 'framing', 'scaffold', 'scaffolding', 'byggstallning', 'stallning', 'reglar', 'regel', 'bjalklag', 'takstol', 'takstolar', 'stomme', 'c24', 'virke', 'material', 'bom']
+    },
+    {
+      id: 'bom-drywall-flooring-eps',
+      topic: 'bom-drywall-flooring',
+      title: sv ? 'Materialåtgång: Gipsskivor, golv & cellplast' : 'Materials: Plasterboards, Flooring & EPS Cellplastic',
+      text: bomDrywallFloorText,
+      keywords: ['plaster', 'plasterboard', 'plasterboards', 'drywall', 'gypsum', 'gips', 'gipsskivor', 'gipsskiva', 'floor', 'flooring', 'chipboard', 'golv', 'golvskivor', 'golvspanskivor', 'parkett', 'cellplast', 'cellplastic', 'eps', 'frigolit', 'slab', 'platta', 'panels', 'skivor', 'material', 'bom']
+    },
+    {
+      id: 'bom-insulation',
+      topic: 'bom-insulation',
+      title: sv ? 'Materialåtgång: Isolering & tätskikt' : 'Materials: Insulation & Vapour Barrier',
+      text: bomInsulationText,
+      keywords: ['insulation', 'insulate', 'isolering', 'isolera', 'mineral', 'wool', 'ull', 'mineralull', 'rockwool', 'glasull', 'vapour', 'vapor', 'angsparr', 'byggfolie', 'wind', 'vindskydd', 'vindskyddsduk', 'material', 'bom']
+    },
+    {
+      id: 'bom-terrace-sauna',
+      topic: 'bom-terrace-sauna',
+      title: sv ? 'Materialåtgång: Altan & bastu' : 'Materials: Terrace & Sauna Takeoff',
+      text: bomTerraceSaunaText,
+      keywords: ['terrace', 'deck', 'decking', 'altan', 'trall', 'trallvirke', 'trallskruv', 'altanreglar', 'sauna', 'bastu', 'bastupanel', 'bastufolie', 'lavvirke', 'aspen', 'asp', 'shed', 'forrad', 'material', 'bom']
     }
   ];
 
@@ -802,12 +1209,25 @@ export function answerHouseQuestionLocally(
   const asksPrice = /\b(price|cost|pris|kostar|kostnad|budget|sek|kr)\b/.test(q);
   const asksOpenings = /\b(window|windows|fonster|door|doors|dorr|dorrar|gate|port)\b/.test(q);
   const asksRooms = /\b(room|rooms|rum|bedroom|sovrum|bathroom|badrum|kitchen|kok)\b/.test(q);
-  const asksTerrace = /\b(terrace|deck|altan|tradack|sauna|bastu|hot tub|badtunna|light|belysning)\b/.test(q);
+  const asksTerrace = /\b(terrace|deck|decking|altan|tradack|trall|sauna|bastu|hot tub|badtunna|light|belysning)\b/.test(q);
   const asksRoof = /\b(roof|tak|pitch|lutning|angle|vinkel|ridge|nock|pulpet|sadel|gable)\b/.test(q);
+  const asksFacadeBom = /\b(facade|fasad|fasadpanel|cladding|panel|wood|virke|locklakt|spiklakt|batten)\b/.test(q);
+  const asksFramingBom = /\b(beam|beams|stud|studs|joist|joists|rafter|rafters|framing|scaffold|scaffolding|byggstallning|stallning|reglar|regel|bjalklag|takstol|takstolar)\b/.test(q);
+  const asksDrywallFloorBom = /\b(plaster|plasterboard|plasterboards|drywall|gypsum|gips|gipsskivor|gipsskiva|flooring|chipboard|golvskivor|golvspanskivor|cellplast|cellplastic|eps|frigolit)\b/.test(q);
+  const asksInsulationBom = /\b(insulation|insulate|isolering|isolera|mineralull|rockwool|glasull|angsparr|vapour|vapor|vindskydd)\b/.test(q);
+  const asksGeneralBom = /\b(bom|takeoff|material|materials|materialatgang|shopping list|inkopslista|how much.*buy|hur mycket.*kopa)\b/.test(q);
 
   const answers: string[] = [];
   const usedIds = new Set<string>();
   const addSource = (id: string) => usedIds.add(id);
+  const pushChunk = (id: string) => {
+    if (usedIds.has(id)) return;
+    const c = chunks.find((item) => item.id === id);
+    if (c) {
+      addSource(id);
+      answers.push(c.text);
+    }
+  };
 
   if (asksLoft && asksHeight) {
     addSource('house-loft');
@@ -851,25 +1271,29 @@ export function answerHouseQuestionLocally(
     }
   }
 
-  if (asksPrice) {
-    addSource('house-price');
-    const c = chunks.find((item) => item.id === 'house-price');
-    if (c) answers.push(c.text);
-  }
-  if (asksOpenings) {
-    addSource('house-openings');
-    const c = chunks.find((item) => item.id === 'house-openings');
-    if (c) answers.push(c.text);
-  }
-  if (asksRooms) {
-    addSource('house-rooms');
-    const c = chunks.find((item) => item.id === 'house-rooms');
-    if (c) answers.push(c.text);
-  }
+  if (asksPrice) pushChunk('house-price');
+  if (asksOpenings) pushChunk('house-openings');
+  if (asksRooms) pushChunk('house-rooms');
+  if (asksFacadeBom) pushChunk('bom-facade-cladding');
+  if (asksFramingBom) pushChunk('bom-framing-scaffolding');
+  if (asksDrywallFloorBom) pushChunk('bom-drywall-flooring-eps');
+  if (asksInsulationBom) pushChunk('bom-insulation');
   if (asksTerrace) {
-    addSource('house-outside');
-    const c = chunks.find((item) => item.id === 'house-outside');
-    if (c) answers.push(c.text);
+    if (asksGeneralBom || asksFacadeBom || asksFramingBom || asksDrywallFloorBom || asksInsulationBom || /\b(trall|decking|bastupanel|lavvirke|material|buy|kopa|need|behover|how much|hur mycket)\b/.test(q)) {
+      pushChunk('bom-terrace-sauna');
+    } else {
+      pushChunk('house-outside');
+      if (metrics.bom.terraceAndSauna.terraceAreaSqM > 0 || metrics.bom.terraceAndSauna.hasSauna) {
+        pushChunk('bom-terrace-sauna');
+      }
+    }
+  }
+  if (asksGeneralBom && !asksFacadeBom && !asksFramingBom && !asksDrywallFloorBom && !asksInsulationBom && !asksTerrace) {
+    pushChunk('bom-facade-cladding');
+    pushChunk('bom-framing-scaffolding');
+    pushChunk('bom-drywall-flooring-eps');
+    pushChunk('bom-insulation');
+    pushChunk('bom-terrace-sauna');
   }
 
   if (answers.length > 0) {

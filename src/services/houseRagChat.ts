@@ -110,7 +110,7 @@ export async function askHouseRagChat(args: {
   const { question, lang, snapshot, history } = args;
   const metrics = computeHouseRagMetrics(snapshot);
   const { chunks, summary } = buildHouseRagChunks(snapshot, metrics, lang);
-  const relevantChunks = retrieveHouseChunks(chunks, question, 5);
+  const relevantChunks = retrieveHouseChunks(chunks, question, 6);
 
   const base = import.meta.env.VITE_CLOUDFLARE_WORKER_URL
     || 'https://builder-knowledge.thomasrynell.workers.dev';

@@ -229,3 +229,111 @@ test('House RAG chat UI and Worker route are wired end-to-end', () => {
   assert.match(worker, /url\.pathname === '\/api\/chat'/);
   assert.match(worker, /handleChat\(/);
 });
+
+test('computeHouseRagMetrics computes live BOM takeoff for facade wood, beams/scaffolding, plasterboards, flooring, EPS cellplastic, insulation, terrace, and sauna', () => {
+  const snap = baseSnapshot({
+    terraces: [
+      {
+        side: 'front',
+        depth: 2.5,
+        span: 'full',
+        roof: true,
+        building: 'sauna',
+        buildingSize: 'standard'
+      }
+    ],
+    placedRooms: {
+      'r-1': { type: 'bathroom', x: -1.5, y: 0.3, z: -1.2, w: 2.0, d: 2.0 }
+    }
+  });
+  const { bom } = computeHouseRagMetrics(snap);
+
+  // Facade wood
+  assert.ok(bom.facadeWood.netFacadeSqM > 40);
+  assert.ok(bom.facadeWood.withWasteSqM > bom.facadeWood.netFacadeSqM);
+  assert.ok(bom.facadeWood.claddingLm > 300);
+  assert.equal(bom.facadeWood.coverBattenLm, bom.facadeWood.claddingLm);
+  assert.ok(bom.facadeWood.furringBattenLm > 80);
+
+  // Framing beams & scaffolding
+  assert.ok(bom.framingAndScaffolding.wallStudCount > 35);
+  assert.ok(bom.framingAndScaffolding.floorJoistCount >= 10);
+  assert.ok(bom.framingAndScaffolding.loftJoistCount > 0);
+  assert.ok(bom.framingAndScaffolding.roofRafterCount >= 10);
+  assert.equal(
+    bom.framingAndScaffolding.totalStructuralBeamsCount,
+    bom.framingAndScaffolding.wallStudCount
+      + bom.framingAndScaffolding.floorJoistCount
+      + bom.framingAndScaffolding.loftJoistCount
+      + bom.framingAndScaffolding.roofRafterCount
+  );
+  assert.ok(bom.framingAndScaffolding.scaffoldingBaysCount >= 8);
+  assert.ok(bom.framingAndScaffolding.scaffoldingAreaSqM > 100);
+
+  // Plasterboards
+  assert.ok(bom.plasterboards.totalDrywallSqM > 90);
+  assert.ok(bom.plasterboards.boards1200x2400 > 30);
+  assert.ok(bom.plasterboards.boards900x2400 > bom.plasterboards.boards1200x2400);
+
+  // Flooring panels & EPS cellplastic
+  assert.ok(bom.flooringAndCellplastic.floorChipboardSheets >= 18);
+  assert.ok(bom.flooringAndCellplastic.finishedFloorSqM > 35);
+  assert.ok(bom.flooringAndCellplastic.loftFloorboardLm > 80);
+  assert.equal(bom.flooringAndCellplastic.cellplasticThicknessMm, 300);
+  assert.ok(bom.flooringAndCellplastic.cellplasticVolumeM3 > 8);
+  assert.ok(bom.flooringAndCellplastic.cellplasticSheets100mm > 100);
+
+  // Mineral wool insulation & membranes
+  assert.ok(bom.insulation.totalMineralWoolSqM > 100);
+  assert.ok(bom.insulation.totalMineralWoolVolumeM3 > 18);
+  assert.ok(bom.insulation.vapourBarrierSqM > 80);
+  assert.ok(bom.insulation.windBarrierSqM > 80);
+
+  // Terrace & Sauna
+  assert.equal(bom.terraceAndSauna.terraceAreaSqM, 15.1);
+  assert.ok(bom.terraceAndSauna.deckingBoardsLm > 120);
+  assert.ok(bom.terraceAndSauna.terraceJoistCount >= 10);
+  assert.ok(bom.terraceAndSauna.terraceScrewsCount > 500);
+  assert.ok(bom.terraceAndSauna.terraceRoofSqM > 15);
+  assert.equal(bom.terraceAndSauna.hasSauna, true);
+  assert.equal(bom.terraceAndSauna.saunaFootprintSqM, 4.4);
+  assert.ok(bom.terraceAndSauna.saunaInteriorPanelSqM > 15);
+  assert.ok(bom.terraceAndSauna.saunaFoilBarrierSqM > 15);
+  assert.ok(bom.terraceAndSauna.saunaBenchTimberLm > 20);
+});
+
+test('local RAG retrieval and answering covers all BOM questions including terrace and sauna in EN and SV', () => {
+  const snap = baseSnapshot({
+    terraces: [
+      { side: 'front', depth: 2.5, span: 'full', roof: false, building: 'sauna', buildingSize: 'standard' }
+    ]
+  });
+  const metrics = computeHouseRagMetrics(snap);
+  const en = buildHouseRagChunks(snap, metrics, 'en');
+  const sv = buildHouseRagChunks(snap, metrics, 'sv');
+
+  const multiEn = answerHouseQuestionLocally(
+    metrics,
+    en.chunks,
+    'How much facade wood, beams for scaffolding, plasterboards, flooring panels, cellplastic, insulation, terrace and sauna materials do I need?',
+    'en'
+  );
+  assert.match(multiEn.answer, /Facade wood & cladding/i);
+  assert.match(multiEn.answer, /scaffolding/i);
+  assert.match(multiEn.answer, /plasterboards/i);
+  assert.match(multiEn.answer, /EPS cellplastic/i);
+  assert.match(multiEn.answer, /Mineral wool insulation/i);
+  assert.match(multiEn.answer, /Terrace/i);
+  assert.match(multiEn.answer, /Sauna/i);
+  assert.ok(multiEn.sources.length >= 5);
+
+  const svTerraceSauna = answerHouseQuestionLocally(
+    metrics,
+    sv.chunks,
+    'Hur mycket trall, bastupanel och lavvirke behövs till altanen och bastun?',
+    'sv'
+  );
+  assert.match(svTerraceSauna.answer, /trallvirke/i);
+  assert.match(svTerraceSauna.answer, /bastupanel/i);
+  assert.match(svTerraceSauna.answer, /lavvirke/i);
+});

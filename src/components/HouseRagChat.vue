@@ -174,8 +174,8 @@ const metrics = computed(() => computeHouseRagMetrics(snapshot.value));
 const starterKeys = [
   'houseChat.qLoftHeight',
   'houseChat.qTotalArea',
-  'houseChat.qOpenings',
-  'houseChat.qPrice'
+  'houseChat.qMaterialsBom',
+  'houseChat.qTerraceSauna'
 ] as const;
 
 const areaStat = computed(() => {
