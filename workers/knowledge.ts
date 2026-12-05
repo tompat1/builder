@@ -14,6 +14,7 @@ import { handleHouse } from './house.js';
 import { handleMood } from './mood.js';
 import { handleLinkPreview } from './linkPreview.js';
 import { handleTrello } from './trello.js';
+import { handleChat } from './chat.js';
 import { parseEntryId, readPayload } from './select.js';
 import { coversQuestion, indexCatalog, indexPendingResources, indexPendingSources, searchPassages } from './passages.js';
 import { lookupOnWeb } from './web.js';
@@ -106,6 +107,10 @@ export default {
 
     if (url.pathname === '/api/trello' || url.pathname.startsWith('/api/trello/')) {
       return handleTrello(request, env, headers, sessionUser);
+    }
+
+    if (url.pathname === '/api/chat') {
+      return handleChat(request, env, headers);
     }
 
     if (url.pathname !== '/api/ask' || request.method !== 'POST') {

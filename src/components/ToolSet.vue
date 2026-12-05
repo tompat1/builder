@@ -816,6 +816,28 @@
 
       <button
         type="button"
+        id="btn-tool-house-chat"
+        @click="toggleHouseChat"
+        :class="[
+          ...toolButton(false),
+          chatOpen ? 'bg-orange-50 text-[#f25e0d] ring-1 ring-inset ring-[#f25e0d]' : ''
+        ]"
+        :aria-label="t('tools.houseChat')"
+        :aria-expanded="chatOpen"
+        aria-controls="house-chat-panel"
+      >
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+          <path d="M8 9h8" />
+          <path d="M8 13h5" />
+        </svg>
+        <span class="tool-tip"><Cms k="tools.houseChat" /></span>
+      </button>
+
+      <div class="w-px h-7 bg-slate-200/60 my-auto"></div>
+
+      <button
+        type="button"
         id="btn-tool-ai-concierge"
         @click="toggleAi"
         :class="[
@@ -916,8 +938,9 @@ const toolsOpen = ref(true);
 const narrow = ref(typeof window !== 'undefined' && window.matchMedia('(max-width: 1179px)').matches);
 let manualFullscreen = false;
 
-const { aiOpen } = defineProps<{
+const { aiOpen, chatOpen } = defineProps<{
   aiOpen: boolean;
+  chatOpen?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -927,6 +950,8 @@ const emit = defineEmits<{
   (e: 'mark-view'): void;
   (e: 'toggle-ai'): void;
   (e: 'close-ai'): void;
+  (e: 'toggle-chat'): void;
+  (e: 'close-chat'): void;
 }>();
 
 function tipButton(target: EventTarget | null) {
@@ -1157,7 +1182,19 @@ function toggleAi() {
   notesOpen.value = false;
   colorOpen.value = false;
   store.showMood = false;
+  emit('close-chat');
   emit('toggle-ai');
+}
+
+function toggleHouseChat() {
+  sunOpen.value = false;
+  viewOpen.value = false;
+  rulerOpen.value = false;
+  notesOpen.value = false;
+  colorOpen.value = false;
+  store.showMood = false;
+  emit('close-ai');
+  emit('toggle-chat');
 }
 
 function resetAndClose() {

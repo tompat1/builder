@@ -42,13 +42,60 @@
     <!-- Lower-Left Toolset (Zoom, Fullscreen, Center, Measure, Undo, Redo, Notes) -->
     <ToolSet
       :ai-open="isHouseImportOpen"
+      :chat-open="isHouseChatOpen"
       @zoom-in="$emit('zoom-in')"
       @zoom-out="$emit('zoom-out')"
       @reset-view="$emit('reset-view')"
       @mark-view="$emit('mark-view')"
-      @toggle-ai="isHouseImportOpen = !isHouseImportOpen"
+      @toggle-ai="isHouseImportOpen = !isHouseImportOpen; if (isHouseImportOpen) isHouseChatOpen = false"
       @close-ai="isHouseImportOpen = false"
+      @toggle-chat="isHouseChatOpen = !isHouseChatOpen; if (isHouseChatOpen) isHouseImportOpen = false"
+      @close-chat="isHouseChatOpen = false"
     />
+
+    <Transition
+      enter-active-class="transition duration-200 ease-out"
+      enter-from-class="translate-y-2 opacity-0"
+      enter-to-class="translate-y-0 opacity-100"
+      leave-active-class="transition duration-150 ease-in"
+      leave-from-class="translate-y-0 opacity-100"
+      leave-to-class="translate-y-2 opacity-0"
+    >
+      <section
+        v-if="isHouseChatOpen"
+        id="house-chat-panel"
+        class="pointer-events-auto absolute inset-x-3 bottom-3 top-24 z-50 flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white/95 shadow-xl backdrop-blur-md min-[1180px]:inset-x-auto min-[1180px]:bottom-[6.5rem] min-[1180px]:left-6 min-[1180px]:top-auto min-[1180px]:max-h-[calc(100dvh-9rem)] min-[1180px]:w-[410px]"
+        :aria-label="t('houseChat.title')"
+      >
+        <header class="flex shrink-0 items-center justify-between gap-4 border-b border-slate-100 px-4 py-3.5">
+          <div class="flex min-w-0 items-center gap-3">
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white">
+              <svg class="h-4.5 w-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                <path d="M8 9h8" />
+                <path d="M8 13h5" />
+              </svg>
+            </span>
+            <div class="min-w-0">
+              <h2 class="text-sm font-extrabold tracking-tight text-slate-900">{{ t('houseChat.title') }}</h2>
+              <p class="text-[11px] font-semibold text-slate-500">{{ t('houseChat.subtitle') }}</p>
+            </div>
+          </div>
+          <button
+            id="btn-close-house-chat"
+            type="button"
+            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+            :aria-label="t('tools.closeHouseChat')"
+            @click="isHouseChatOpen = false"
+          >
+            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </header>
+        <HouseRagChat class="min-h-0 flex-1" />
+      </section>
+    </Transition>
 
     <Transition
       enter-active-class="transition duration-200 ease-out"
@@ -275,6 +322,7 @@ import CategoryNav from './CategoryNav.vue';
 import OptionsGrid from './OptionsGrid.vue';
 import AIAssistantBar from './AIAssistantBar.vue';
 import HouseImport from './HouseImport.vue';
+import HouseRagChat from './HouseRagChat.vue';
 import ExportModal from './ExportModal.vue';
 import ToolSet from './ToolSet.vue';
 import DimensionOverlay from './DimensionOverlay.vue';
@@ -316,6 +364,7 @@ const skyMarkerShown = computed(() => {
 const sunLeft = computed(() => `${(8 + sunAlongDay(store.sunHour) * 84).toFixed(1)}%`);
 const isExportOpen = ref(false);
 const isHouseImportOpen = ref(false);
+const isHouseChatOpen = ref(false);
 const sheetOpen = ref(false);
 const narrow = ref(false);
 const optionsScroll = ref<HTMLElement | null>(null);
