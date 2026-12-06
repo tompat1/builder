@@ -128,6 +128,64 @@ function clampInside(
   };
 }
 
+/** Average human eye height above the standing floor surface (metres). */
+export const HUMAN_EYE_HEIGHT_M = 1.65;
+
+/** Very short orbit-target distance so OrbitControls pivots in-place like a person turning their head. */
+export const FIRST_PERSON_PIVOT_M = 0.08;
+
+export interface FirstPersonWalkPose {
+  position: THREE.Vector3;
+  target: THREE.Vector3;
+  isOnLoft: boolean;
+}
+
+/**
+ * Compute the first-person standing camera position and look-around pivot target
+ * when walking to a clicked floor or loft point inside the house.
+ */
+export function computeFirstPersonWalkPose(args: {
+  clickedPoint: { x: number; y: number; z: number };
+  currentPos: THREE.Vector3;
+  currentLookDir: THREE.Vector3;
+  shell: { x: number; z: number; widthM: number; depthM: number; heightM: number };
+  interiorFloorY: number;
+  loftWalkY: number | null;
+  eyeLevelOffset: number;
+}): FirstPersonWalkPose {
+  const {
+    clickedPoint,
+    currentPos,
+    currentLookDir,
+    shell,
+    interiorFloorY,
+    loftWalkY,
+    eyeLevelOffset
+  } = args;
+
+  const clamped = clampInside(clickedPoint.x, clickedPoint.z, shell, 0.38);
+  const isOnLoft = loftWalkY != null && clickedPoint.y >= loftWalkY - 0.35;
+  const floorY = isOnLoft && loftWalkY != null ? loftWalkY : interiorFloorY;
+
+  // Standing eye height: 1.65 m above floor (+ user camera level offset), clamped safely below roof/loft soffit
+  const maxY = isOnLoft
+    ? Math.max(floorY + 0.85, shell.heightM - 0.55)
+    : Math.max(floorY + 1.2, (loftWalkY != null ? loftWalkY - 0.35 : shell.heightM - 0.55));
+  const rawEyeY = floorY + HUMAN_EYE_HEIGHT_M + eyeLevelOffset;
+  const eyeY = Math.min(Math.max(floorY + 0.9, rawEyeY), maxY);
+
+  const position = new THREE.Vector3(clamped.x, eyeY, clamped.z);
+
+  // Face gently in the direction of travel if moving more than 0.35 m; otherwise keep current gaze
+  const travel = new THREE.Vector3(clamped.x - currentPos.x, 0, clamped.z - currentPos.z);
+  const lookDir = travel.lengthSq() > 0.12
+    ? travel.normalize()
+    : new THREE.Vector3(currentLookDir.x, Math.max(-0.45, Math.min(0.45, currentLookDir.y)), currentLookDir.z).normalize();
+
+  const target = position.clone().addScaledVector(lookDir, FIRST_PERSON_PIVOT_M);
+  return { position, target, isOnLoft };
+}
+
 export function easeInOutCubic(t: number): number {
   const clamped = Math.min(1, Math.max(0, t));
   return clamped < 0.5

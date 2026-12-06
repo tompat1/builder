@@ -150,9 +150,11 @@ import {
 } from './viewportCenter';
 import {
   DEFAULT_WALKTHROUGH_SETTINGS,
+  FIRST_PERSON_PIVOT_M,
   applyWalkthroughCameraModifiers,
   buildWalkthroughStages,
   clampWalkthroughSettings,
+  computeFirstPersonWalkPose,
   effectiveWalkthroughFov,
   type WalkthroughRoomInfo,
   type WalkthroughSettings,
@@ -548,6 +550,16 @@ export class HouseScene {
     parent: THREE.Object3D;
   }>();
   private walkthroughSettings: WalkthroughSettings = { ...DEFAULT_WALKTHROUGH_SETTINGS };
+  private walkMarker: THREE.Group | null = null;
+  private walkClickDown: { x: number; y: number } | null = null;
+  private walkFlight: {
+    fromPos: THREE.Vector3;
+    toPos: THREE.Vector3;
+    fromTarget: THREE.Vector3;
+    toTarget: THREE.Vector3;
+    started: number;
+    duration: number;
+  } | null = null;
   private walkthrough: {
     active: boolean;
     paused: boolean;
@@ -568,6 +580,10 @@ export class HouseScene {
     savedPos: THREE.Vector3;
     savedTarget: THREE.Vector3;
     savedMinDistance: number;
+    savedMaxDistance: number;
+    savedMaxPolarAngle: number;
+    savedMinPolarAngle: number;
+    savedEnablePan: boolean;
     savedNear: number;
     savedFov: number;
     savedShowDimensions: boolean;
@@ -1496,6 +1512,20 @@ export class HouseScene {
       this.updateRoomPreview(null);
       return;
     }
+    if (this.walkthrough?.active && this.walkthrough.enteredInterior) {
+      this.updateHoverBox(null);
+      this.onPanelHover?.(null, 0, 0);
+      this.updateRoomPreview(null);
+      const walkable = this.walkablePointAt(e.clientX, e.clientY);
+      this.updateWalkMarker(walkable);
+      const cursor = walkable ? 'pointer' : 'grab';
+      this.container.style.cursor = cursor;
+      if (this.renderer?.domElement) {
+        this.renderer.domElement.style.cursor = cursor;
+      }
+      return;
+    }
+    this.updateWalkMarker(null);
     if (this.currentConfig.isFullscreen) {
       this.container.style.cursor = 'default';
       this.updateHoverBox(null);
@@ -1699,6 +1729,21 @@ export class HouseScene {
   }
 
   private handlePointerUp = (e: PointerEvent) => {
+    if (this.walkClickDown) {
+      const down = this.walkClickDown;
+      this.walkClickDown = null;
+      if (
+        this.walkthrough?.active
+        && this.walkthrough.enteredInterior
+        && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6
+      ) {
+        const hit = this.walkablePointAt(e.clientX, e.clientY);
+        if (hit) {
+          this.walkToFloorPoint(hit);
+          return;
+        }
+      }
+    }
     if (this.draggingFixture) {
       const drag = this.draggingFixture;
       this.draggingFixture = null;
@@ -1859,6 +1904,10 @@ export class HouseScene {
         this.onPaintPick?.(target);
       }
       e.stopPropagation();
+      return;
+    }
+    if (this.walkthrough?.active && this.walkthrough.enteredInterior && e.button === 0) {
+      this.walkClickDown = { x: e.clientX, y: e.clientY };
       return;
     }
     if (this.currentConfig.isFullscreen) return;
@@ -10740,7 +10789,13 @@ export class HouseScene {
       this.walkthrough.paused = true;
       this.walkthrough.basePos.copy(this.camera.position);
       this.walkthrough.baseTarget.copy(this.controls.target);
+      if (this.walkthrough.enteredInterior) {
+        this.enableFirstPersonLook();
+      }
       this.emitWalkthroughState();
+    }
+    if (this.walkFlight) {
+      this.walkFlight = null;
     }
     this.followFrame = false;
   };
@@ -11076,6 +11131,10 @@ export class HouseScene {
     const savedPos = this.walkthrough?.savedPos ?? this.camera.position.clone();
     const savedTarget = this.walkthrough?.savedTarget ?? this.controls.target.clone();
     const savedMinDistance = this.walkthrough?.savedMinDistance ?? this.controls.minDistance;
+    const savedMaxDistance = this.walkthrough?.savedMaxDistance ?? this.controls.maxDistance;
+    const savedMaxPolarAngle = this.walkthrough?.savedMaxPolarAngle ?? this.controls.maxPolarAngle;
+    const savedMinPolarAngle = this.walkthrough?.savedMinPolarAngle ?? this.controls.minPolarAngle;
+    const savedEnablePan = this.walkthrough?.savedEnablePan ?? this.controls.enablePan;
     const savedNear = this.walkthrough?.savedNear ?? this.camera.near;
     const savedFov = this.walkthrough?.savedFov ?? this.camera.fov;
     const savedShowDimensions = this.walkthrough?.savedShowDimensions ?? this.dimensionsGroup.visible;
@@ -11085,12 +11144,18 @@ export class HouseScene {
       this.applyDoorOpen(this.walkthrough.slotId, 0);
     }
 
+    this.walkFlight = null;
+    this.walkClickDown = null;
+    this.updateWalkMarker(null);
     this.dimensionsGroup.visible = false;
     this.roofGroup.visible = true;
     this.wallsGroup.visible = true;
     this.interiorGroup.visible = true;
     this.loftGroup.visible = Boolean(this.currentConfig.hasLoft);
-    this.controls.minDistance = 0.1;
+    this.controls.minDistance = 0.05;
+    this.controls.maxDistance = savedMaxDistance;
+    this.controls.maxPolarAngle = Math.PI - 0.15;
+    this.controls.minPolarAngle = 0.15;
     this.camera.near = 0.08;
     this.camera.fov = savedFov;
     this.camera.updateProjectionMatrix();
@@ -11116,6 +11181,10 @@ export class HouseScene {
       savedPos,
       savedTarget,
       savedMinDistance,
+      savedMaxDistance,
+      savedMaxPolarAngle,
+      savedMinPolarAngle,
+      savedEnablePan,
       savedNear,
       savedFov,
       savedShowDimensions
@@ -11131,14 +11200,22 @@ export class HouseScene {
     if (!wt || !wt.active || wt.completed) return;
     const now = performance.now();
     if (wt.paused) {
-      wt.fromPos.copy(wt.basePos);
-      wt.fromTarget.copy(wt.baseTarget);
+      this.walkFlight = null;
+      this.controls.maxDistance = wt.savedMaxDistance;
+      this.controls.enablePan = wt.savedEnablePan;
+      wt.fromPos.copy(this.camera.position);
+      wt.fromTarget.copy(this.controls.target);
       wt.fromDoorOpen = wt.currentDoorOpen;
       wt.stageElapsedMs = 0;
       wt.lastStepNow = now;
       wt.paused = false;
     } else {
       wt.paused = true;
+      wt.basePos.copy(this.camera.position);
+      wt.baseTarget.copy(this.controls.target);
+      if (wt.enteredInterior) {
+        this.enableFirstPersonLook();
+      }
     }
     this.emitWalkthroughState();
     this.requestRender();
@@ -11153,18 +11230,184 @@ export class HouseScene {
   public exitWalkthrough() {
     const wt = this.walkthrough;
     if (!wt) return;
+    this.walkFlight = null;
+    this.walkClickDown = null;
+    this.updateWalkMarker(null);
     this.applyDoorOpen(wt.slotId, 0);
     this.dimensionsGroup.visible = wt.savedShowDimensions;
     const targetPos = wt.savedPos.clone();
     const targetLook = wt.savedTarget.clone();
     const restoreMin = wt.savedMinDistance;
     const restoreNear = wt.savedNear;
+    this.controls.maxDistance = wt.savedMaxDistance;
+    this.controls.maxPolarAngle = wt.savedMaxPolarAngle;
+    this.controls.minPolarAngle = wt.savedMinPolarAngle;
+    this.controls.enablePan = wt.savedEnablePan;
     this.camera.fov = wt.savedFov;
     this.camera.updateProjectionMatrix();
     this.walkthrough = null;
     this.emitWalkthroughState();
     this.flyCamera(targetPos, targetLook, restoreMin, restoreNear);
     this.requestRender();
+  }
+
+  /** Configure OrbitControls as an in-place 360° head-look pivot at the person's eye position. */
+  private enableFirstPersonLook() {
+    const forward = new THREE.Vector3();
+    this.camera.getWorldDirection(forward);
+    if (forward.lengthSq() < 1e-6) forward.set(0, 0, -1);
+    forward.normalize();
+    this.controls.target.copy(this.camera.position).addScaledVector(forward, FIRST_PERSON_PIVOT_M);
+    this.controls.minDistance = 0.05;
+    this.controls.maxDistance = 0.15;
+    this.controls.minPolarAngle = 0.15;
+    this.controls.maxPolarAngle = Math.PI - 0.15;
+    this.controls.enablePan = false;
+    this.controls.update();
+    if (this.walkthrough) {
+      this.walkthrough.basePos.copy(this.camera.position);
+      this.walkthrough.baseTarget.copy(this.controls.target);
+    }
+  }
+
+  /** Raycast walkable interior floors (ground slab and loft deck) inside the house shell. */
+  private walkablePointAt(clientX: number, clientY: number): { x: number; y: number; z: number } | null {
+    if (!this.rayFromScreen(clientX, clientY)) return null;
+    const targets: THREE.Object3D[] = [this.foundationGroup];
+    if (this.loftGroup.visible) targets.push(this.loftGroup);
+    if (this.interiorGroup.visible) targets.push(this.interiorGroup);
+    const hits = this.raycaster.intersectObjects(targets, true);
+    const shell = this.timberShell();
+    const maxX = shell.widthM / 2 - 0.2;
+    const maxZ = shell.depthM / 2 - 0.2;
+    for (const hit of hits) {
+      if (!this.hitIsVisible(hit)) continue;
+      const normal = this.facingOf(hit);
+      if (normal.y < 0.65) continue;
+      if (
+        Math.abs(hit.point.x - shell.x) <= maxX
+        && Math.abs(hit.point.z - shell.z) <= maxZ
+      ) {
+        return { x: hit.point.x, y: hit.point.y, z: hit.point.z };
+      }
+    }
+    return null;
+  }
+
+  /** Crisp architectural target ring on the floor/loft showing where a click will walk. */
+  private updateWalkMarker(point: { x: number; y: number; z: number } | null) {
+    if (!point) {
+      if (this.walkMarker) {
+        this.walkMarker.visible = false;
+        this.requestRender();
+      }
+      return;
+    }
+    if (!this.walkMarker) {
+      const group = new THREE.Group();
+      const ringGeo = new THREE.RingGeometry(0.14, 0.21, 32);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: '#ff5a00',
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.renderOrder = 998;
+      group.add(ring);
+
+      const dotGeo = new THREE.CircleGeometry(0.055, 20);
+      const dotMat = new THREE.MeshBasicMaterial({
+        color: '#ffffff',
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false
+      });
+      const dot = new THREE.Mesh(dotGeo, dotMat);
+      dot.rotation.x = -Math.PI / 2;
+      dot.position.y = 0.002;
+      dot.renderOrder = 999;
+      group.add(dot);
+
+      this.walkMarker = group;
+      this.scene.add(this.walkMarker);
+    }
+    this.walkMarker.position.set(point.x, point.y + 0.018, point.z);
+    this.walkMarker.visible = true;
+    this.requestRender();
+  }
+
+  /** Walk smoothly at human eye height to a clicked interior floor or loft spot. */
+  private walkToFloorPoint(point: { x: number; y: number; z: number }) {
+    const wt = this.walkthrough;
+    if (!wt || !wt.active) return;
+
+    // Switch to manual explore mode (pause auto-tour)
+    if (!wt.completed && !wt.paused) {
+      wt.paused = true;
+      this.emitWalkthroughState();
+    }
+
+    const shell = this.timberShell();
+    const wallTop = this.wallTopM();
+    const loftWalkY = this.currentConfig.hasLoft ? loftJoistTop(wallTop) + LOFT_FLOORBOARD : null;
+    const currentLookDir = new THREE.Vector3();
+    this.camera.getWorldDirection(currentLookDir);
+
+    const pose = computeFirstPersonWalkPose({
+      clickedPoint: point,
+      currentPos: this.camera.position,
+      currentLookDir,
+      shell: {
+        x: shell.x,
+        z: shell.z,
+        widthM: shell.widthM,
+        depthM: shell.depthM,
+        heightM: wt.shellHeightM
+      },
+      interiorFloorY: INTERIOR_FLOOR_TOP,
+      loftWalkY,
+      eyeLevelOffset: this.walkthroughSettings.eyeLevelOffset
+    });
+
+    this.controls.minDistance = 0.05;
+    this.controls.maxDistance = 0.15;
+    this.controls.minPolarAngle = 0.15;
+    this.controls.maxPolarAngle = Math.PI - 0.15;
+    this.controls.enablePan = false;
+
+    const travelDist = this.camera.position.distanceTo(pose.position);
+    const duration = Math.min(1100, Math.max(420, travelDist * 260));
+    this.walkFlight = {
+      fromPos: this.camera.position.clone(),
+      toPos: pose.position,
+      fromTarget: this.controls.target.clone(),
+      toTarget: pose.target,
+      started: performance.now(),
+      duration
+    };
+    this.requestRender();
+  }
+
+  private stepWalkFlight() {
+    const flight = this.walkFlight;
+    if (!flight) return;
+    const raw = (performance.now() - flight.started) / Math.max(1, flight.duration);
+    const t = easeInOutCubic(raw);
+    this.camera.position.lerpVectors(flight.fromPos, flight.toPos, t);
+    this.controls.target.lerpVectors(flight.fromTarget, flight.toTarget, t);
+    this.camera.lookAt(this.controls.target);
+    if (this.walkthrough) {
+      this.walkthrough.basePos.copy(this.camera.position);
+      this.walkthrough.baseTarget.copy(this.controls.target);
+    }
+    if (raw >= 1) {
+      this.walkFlight = null;
+      this.enableFirstPersonLook();
+    }
   }
 
   private stepWalkthrough() {
@@ -11224,6 +11467,7 @@ export class HouseScene {
       if (wt.stageIndex >= wt.stages.length) {
         wt.stageIndex = wt.stages.length - 1;
         wt.completed = true;
+        this.enableFirstPersonLook();
       } else {
         wt.fromPos.copy(wt.basePos);
         wt.fromTarget.copy(wt.baseTarget);
@@ -11686,7 +11930,7 @@ export class HouseScene {
       this.walkthrough?.active && !this.walkthrough.paused && !this.walkthrough.completed
     );
     const animating = Boolean(
-      this.cameraFlight || this.ghostFlight || this.shellFlight || walkthroughRunning
+      this.cameraFlight || this.ghostFlight || this.shellFlight || walkthroughRunning || this.walkFlight
     );
     const activeInteraction = Boolean(
       this.draggingRoom || this.draggingSlot || this.draggingFixture || this.measuring
@@ -11698,6 +11942,7 @@ export class HouseScene {
 
     this.needsRender = false;
     this.stepWalkthrough();
+    this.stepWalkFlight();
     this.stepCameraFlight();
     this.stepGhost();
     this.stepShell();
@@ -11760,6 +12005,11 @@ export class HouseScene {
     this.clearFixtureHoverBox();
     this.clearFixtureSelectionBox();
     this.updateFramingHoverBox(null);
+    if (this.walkMarker) {
+      disposeGroupChildren(this.walkMarker);
+      this.scene.remove(this.walkMarker);
+      this.walkMarker = null;
+    }
     if (this.animFrameId) cancelAnimationFrame(this.animFrameId);
     disposeGroupChildren(this.foundationGroup);
     disposeGroupChildren(this.wallsGroup);
