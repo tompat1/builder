@@ -559,6 +559,7 @@ export class HouseScene {
     toTarget: THREE.Vector3;
     started: number;
     duration: number;
+    stepCount: number;
   } | null = null;
   private walkthrough: {
     active: boolean;
@@ -584,6 +585,7 @@ export class HouseScene {
     savedMaxPolarAngle: number;
     savedMinPolarAngle: number;
     savedEnablePan: boolean;
+    savedEnableZoom: boolean;
     savedNear: number;
     savedFov: number;
     savedShowDimensions: boolean;
@@ -11148,6 +11150,7 @@ export class HouseScene {
     const savedMaxPolarAngle = this.walkthrough?.savedMaxPolarAngle ?? this.controls.maxPolarAngle;
     const savedMinPolarAngle = this.walkthrough?.savedMinPolarAngle ?? this.controls.minPolarAngle;
     const savedEnablePan = this.walkthrough?.savedEnablePan ?? this.controls.enablePan;
+    const savedEnableZoom = this.walkthrough?.savedEnableZoom ?? this.controls.enableZoom;
     const savedNear = this.walkthrough?.savedNear ?? this.camera.near;
     const savedFov = this.walkthrough?.savedFov ?? this.camera.fov;
     const savedShowDimensions = this.walkthrough?.savedShowDimensions ?? this.dimensionsGroup.visible;
@@ -11198,6 +11201,7 @@ export class HouseScene {
       savedMaxPolarAngle,
       savedMinPolarAngle,
       savedEnablePan,
+      savedEnableZoom,
       savedNear,
       savedFov,
       savedShowDimensions
@@ -11264,6 +11268,7 @@ export class HouseScene {
     this.controls.maxPolarAngle = wt.savedMaxPolarAngle;
     this.controls.minPolarAngle = wt.savedMinPolarAngle;
     this.controls.enablePan = wt.savedEnablePan;
+    this.controls.enableZoom = wt.savedEnableZoom;
     this.camera.fov = wt.savedFov;
     this.camera.near = restoreNear;
     this.camera.updateProjectionMatrix();
@@ -11307,6 +11312,7 @@ export class HouseScene {
     this.controls.minPolarAngle = 0.15;
     this.controls.maxPolarAngle = Math.PI - 0.15;
     this.controls.enablePan = false;
+    this.controls.enableZoom = false;
     this.controls.update();
     if (this.walkthrough) {
       this.walkthrough.basePos.copy(this.camera.position);
@@ -11314,8 +11320,17 @@ export class HouseScene {
     }
   }
 
-  /** Raycast walkable interior floors (ground slab and loft deck) inside the house shell. */
-  private walkablePointAt(clientX: number, clientY: number): { x: number; y: number; z: number } | null {
+  /**
+   * Raycast walkable interior floors (ground slab and loft deck) inside the house shell.
+   * When pointing from below at the loft stairs, railing, front edge, or loft underside,
+   * snaps the walk destination up onto the loft deck so the user can point-and-click up to the loft.
+   */
+  private walkablePointAt(clientX: number, clientY: number): {
+    x: number;
+    y: number;
+    z: number;
+    markerY?: number;
+  } | null {
     if (!this.rayFromScreen(clientX, clientY)) return null;
     const targets: THREE.Object3D[] = [this.foundationGroup];
     if (this.loftGroup.visible) targets.push(this.loftGroup);
@@ -11324,8 +11339,44 @@ export class HouseScene {
     const shell = this.timberShell();
     const maxX = shell.widthM / 2 - 0.2;
     const maxZ = shell.depthM / 2 - 0.2;
+
+    const isInsideLoftGroup = (obj: THREE.Object3D) => {
+      let cur: THREE.Object3D | null = obj;
+      while (cur) {
+        if (cur === this.loftGroup) return true;
+        cur = cur.parent;
+      }
+      return false;
+    };
+
     for (const hit of hits) {
       if (!this.hitIsVisible(hit)) continue;
+
+      if (this.currentConfig.hasLoft && isInsideLoftGroup(hit.object)) {
+        const loftWalkY = loftJoistTop(this.wallTopM()) + LOFT_FLOORBOARD;
+        const bounds = this.loftLimits();
+        let targetX = hit.point.x;
+        let targetZ = hit.point.z;
+        if (bounds) {
+          const minX = shell.x + bounds.minX + 0.35;
+          const maxLoftX = shell.x + bounds.maxX - 0.35;
+          const minZ = shell.z + bounds.minZ + 0.35;
+          const maxLoftZ = shell.z + bounds.maxZ - 0.35;
+          targetX = minX <= maxLoftX
+            ? Math.min(maxLoftX, Math.max(minX, targetX))
+            : shell.x + (bounds.minX + bounds.maxX) / 2;
+          targetZ = minZ <= maxLoftZ
+            ? Math.min(maxLoftZ, Math.max(minZ, targetZ))
+            : shell.z + (bounds.minZ + bounds.maxZ) / 2;
+        }
+        return {
+          x: targetX,
+          y: loftWalkY,
+          z: targetZ,
+          markerY: Math.max(hit.point.y, INTERIOR_FLOOR_TOP)
+        };
+      }
+
       const normal = this.facingOf(hit);
       if (normal.y < 0.65) continue;
       if (
@@ -11339,7 +11390,7 @@ export class HouseScene {
   }
 
   /** Crisp architectural target ring on the floor/loft showing where a click will walk. */
-  private updateWalkMarker(point: { x: number; y: number; z: number } | null) {
+  private updateWalkMarker(point: { x: number; y: number; z: number; markerY?: number } | null) {
     if (!point) {
       if (this.walkMarker) {
         this.walkMarker.visible = false;
@@ -11379,7 +11430,7 @@ export class HouseScene {
       this.walkMarker = group;
       this.scene.add(this.walkMarker);
     }
-    this.walkMarker.position.set(point.x, point.y + 0.018, point.z);
+    this.walkMarker.position.set(point.x, (point.markerY ?? point.y) + 0.018, point.z);
     this.walkMarker.visible = true;
     this.requestRender();
   }
@@ -11398,6 +11449,15 @@ export class HouseScene {
     const shell = this.timberShell();
     const wallTop = this.wallTopM();
     const loftWalkY = this.currentConfig.hasLoft ? loftJoistTop(wallTop) + LOFT_FLOORBOARD : null;
+    const isLoftTarget = loftWalkY != null && point.y >= loftWalkY - 0.35;
+    let ceilingYAtPoint: number | null = null;
+    if (isLoftTarget && loftWalkY != null) {
+      if (this.roofFallsAlongWidth()) {
+        ceilingYAtPoint = this.widthFallPlateY(point.x - shell.x) - 0.16;
+      } else {
+        ceilingYAtPoint = loftCeilingY(this.roofSlope(), shell.depthM, wallTop, point.z - shell.z);
+      }
+    }
     const currentLookDir = new THREE.Vector3();
     this.camera.getWorldDirection(currentLookDir);
 
@@ -11414,7 +11474,8 @@ export class HouseScene {
       },
       interiorFloorY: INTERIOR_FLOOR_TOP,
       loftWalkY,
-      eyeLevelOffset: this.walkthroughSettings.eyeLevelOffset
+      eyeLevelOffset: this.walkthroughSettings.eyeLevelOffset,
+      ceilingYAtPoint
     });
 
     this.controls.minDistance = 0.05;
@@ -11422,16 +11483,22 @@ export class HouseScene {
     this.controls.minPolarAngle = 0.15;
     this.controls.maxPolarAngle = Math.PI - 0.15;
     this.controls.enablePan = false;
+    this.controls.enableZoom = false;
 
     const travelDist = this.camera.position.distanceTo(pose.position);
-    const duration = Math.min(1100, Math.max(420, travelDist * 260));
+    const horizontalDist = Math.hypot(pose.position.x - this.camera.position.x, pose.position.z - this.camera.position.z);
+    const duration = Math.min(1150, Math.max(420, travelDist * 270));
+    const stepCount = Math.abs(pose.position.y - this.camera.position.y) > 0.6
+      ? 0
+      : Math.max(2, Math.round(horizontalDist / 0.65));
     this.walkFlight = {
       fromPos: this.camera.position.clone(),
       toPos: pose.position,
       fromTarget: this.controls.target.clone(),
       toTarget: pose.target,
       started: performance.now(),
-      duration
+      duration,
+      stepCount
     };
     this.requestRender();
   }
@@ -11443,6 +11510,12 @@ export class HouseScene {
     const t = easeInOutCubic(raw);
     this.camera.position.lerpVectors(flight.fromPos, flight.toPos, t);
     this.controls.target.lerpVectors(flight.fromTarget, flight.toTarget, t);
+    if (flight.stepCount > 0 && raw < 1) {
+      // Gentle 2.8 cm footstep cadence grounded on the floor, fading cleanly to 0 at start & stop
+      const bob = Math.sin(t * Math.PI * flight.stepCount) * 0.028 * Math.sin(t * Math.PI);
+      this.camera.position.y += bob;
+      this.controls.target.y += bob;
+    }
     this.camera.lookAt(this.controls.target);
     if (this.walkthrough) {
       this.walkthrough.basePos.copy(this.camera.position);

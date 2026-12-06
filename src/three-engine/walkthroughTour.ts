@@ -128,8 +128,8 @@ function clampInside(
   };
 }
 
-/** Average human eye height above the standing floor surface (metres). */
-export const HUMAN_EYE_HEIGHT_M = 1.65;
+/** Grounded architectural eye height above the standing floor surface (metres). */
+export const HUMAN_EYE_HEIGHT_M = 1.52;
 
 /** Very short orbit-target distance so OrbitControls pivots in-place like a person turning their head. */
 export const FIRST_PERSON_PIVOT_M = 0.08;
@@ -152,6 +152,7 @@ export function computeFirstPersonWalkPose(args: {
   interiorFloorY: number;
   loftWalkY: number | null;
   eyeLevelOffset: number;
+  ceilingYAtPoint?: number | null;
 }): FirstPersonWalkPose {
   const {
     clickedPoint,
@@ -160,23 +161,28 @@ export function computeFirstPersonWalkPose(args: {
     shell,
     interiorFloorY,
     loftWalkY,
-    eyeLevelOffset
+    eyeLevelOffset,
+    ceilingYAtPoint
   } = args;
 
   const clamped = clampInside(clickedPoint.x, clickedPoint.z, shell, 0.38);
   const isOnLoft = loftWalkY != null && clickedPoint.y >= loftWalkY - 0.35;
   const floorY = isOnLoft && loftWalkY != null ? loftWalkY : interiorFloorY;
 
-  // Standing eye height: 1.65 m above floor (+ user camera level offset), clamped safely below roof/loft soffit
-  const maxY = isOnLoft
-    ? Math.max(floorY + 0.85, shell.heightM - 0.55)
-    : Math.max(floorY + 1.2, (loftWalkY != null ? loftWalkY - 0.35 : shell.heightM - 0.55));
-  const rawEyeY = floorY + HUMAN_EYE_HEIGHT_M + eyeLevelOffset;
-  const eyeY = Math.min(Math.max(floorY + 0.9, rawEyeY), maxY);
+  // Grounded standing eye height: 1.52 m above ground floor (or up to 1.32 m on loft),
+  // strictly clamped below the actual ceiling so the camera never floats into rafters/loft joists.
+  const nominalEyeOffset = isOnLoft ? Math.min(HUMAN_EYE_HEIGHT_M, 1.32) : HUMAN_EYE_HEIGHT_M;
+  const ceilingCap = typeof ceilingYAtPoint === 'number' && Number.isFinite(ceilingYAtPoint)
+    ? ceilingYAtPoint - 0.25
+    : (isOnLoft
+      ? Math.max(floorY + 0.8, shell.heightM - 0.75)
+      : Math.max(floorY + 1.15, (loftWalkY != null ? loftWalkY - 0.45 : shell.heightM - 0.55)));
+  const rawEyeY = floorY + nominalEyeOffset + eyeLevelOffset;
+  const eyeY = Math.min(Math.max(floorY + 0.7, rawEyeY), Math.max(floorY + 0.7, ceilingCap));
 
   const position = new THREE.Vector3(clamped.x, eyeY, clamped.z);
 
-  // Face gently in the direction of travel if moving more than 0.35 m; otherwise keep current gaze
+  // Face horizontally in the direction of travel if moving more than 0.35 m; otherwise keep current gaze
   const travel = new THREE.Vector3(clamped.x - currentPos.x, 0, clamped.z - currentPos.z);
   const lookDir = travel.lengthSq() > 0.12
     ? travel.normalize()
@@ -204,16 +210,16 @@ export function buildWalkthroughStages(input: WalkthroughPlanInput): Walkthrough
   if (n.lengthSq() < 1e-6) n.set(0, 0, 1);
   n.normalize();
 
-  const eyeY = 1.62;
+  const eyeY = 0.3 + HUMAN_EYE_HEIGHT_M;
   const stages: WalkthroughStage[] = [];
 
   // 1. Approach outside the door
   const approachPos = new THREE.Vector3(
     doorPos.x + n.x * 2.6,
-    eyeY + 0.08,
+    eyeY,
     doorPos.z + n.z * 2.6
   );
-  const doorTarget = new THREE.Vector3(doorPos.x, eyeY - 0.15, doorPos.z);
+  const doorTarget = new THREE.Vector3(doorPos.x, eyeY - 0.12, doorPos.z);
   stages.push({
     id: 'approach',
     labelKey: 'walkthrough.openingDoor',

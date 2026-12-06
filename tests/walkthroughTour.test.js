@@ -146,23 +146,24 @@ test('computeFirstPersonWalkPose stands at average human eye height on ground or
   assert.equal(groundPose.isOnLoft, false);
   assert.ok(
     Math.abs(groundPose.position.y - (0.3 + HUMAN_EYE_HEIGHT_M)) < 1e-4,
-    'Stands at 1.65 m average human eye height above the ground floor'
+    'Stands at grounded 1.52 m eye height above the ground floor'
   );
   assert.ok(
     Math.abs(groundPose.position.distanceTo(groundPose.target) - FIRST_PERSON_PIVOT_M) < 1e-4,
     'Places orbit target 0.08 m ahead for in-place 360° head-look rotation'
   );
 
-  // Clicking on the loft deck steps up onto the loft and clamps safely under the roof
+  // Clicking on the loft deck steps up onto the loft and clamps strictly below the sloped roof ceiling
   const loftPose = computeFirstPersonWalkPose({
     clickedPoint: { x: -1.5, y: 2.82, z: 0.2 },
-    currentPos: new THREE.Vector3(1.0, 1.95, -0.8),
+    currentPos: new THREE.Vector3(1.0, 1.82, -0.8),
     currentLookDir: new THREE.Vector3(-1, 0, 0),
     shell: { x: 0, z: 0, widthM: 6.0, depthM: 5.0, heightM: 4.6 },
     interiorFloorY: 0.3,
     loftWalkY: 2.8,
-    eyeLevelOffset: 0
+    eyeLevelOffset: 0,
+    ceilingYAtPoint: 4.1
   });
   assert.equal(loftPose.isOnLoft, true);
-  assert.ok(loftPose.position.y > 3.7 && loftPose.position.y <= 4.05, 'Clamps loft eye height below roof ceiling');
+  assert.ok(loftPose.position.y <= 3.85 + 1e-4 && loftPose.position.y >= 3.5, 'Clamps loft eye height strictly below the sloped roof ceiling');
 });
