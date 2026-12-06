@@ -145,6 +145,10 @@ import {
 } from './instancedBatch';
 import { buildDimensionLines as buildDimensionLinesMesh } from './dimensionLines';
 import {
+  computeUnobstructedViewportCenter,
+  computeViewportPanScalars
+} from './viewportCenter';
+import {
   applyCladdingRepeat,
   createCornerBoardBumpMap,
   createCornerBoardTexture,
@@ -10751,6 +10755,61 @@ export class HouseScene {
       this.controls.minDistance,
       this.camera.near
     );
+    this.requestRender();
+  }
+
+  /**
+   * Center the house inside the currently unobstructed 3D viewport (accounting for
+   * the live desktop dashboard width / mobile bottom sheet and top header) while
+   * keeping the current camera viewing angle and zoom distance.
+   */
+  public centerInViewport() {
+    this.followFrame = false;
+    if (this.cameraFlight) {
+      this.controls.minDistance = this.cameraFlight.minDistance;
+      this.camera.near = this.cameraFlight.near;
+      this.camera.updateProjectionMatrix();
+      this.cameraFlight = null;
+    }
+
+    const box = new THREE.Box3().setFromObject(this.houseGroup);
+    const shell = this.timberShell();
+    const houseCenter = !box.isEmpty()
+      ? box.getCenter(new THREE.Vector3())
+      : new THREE.Vector3(shell.x, (this.currentConfig.heightMm / 1000) * 0.45, shell.z);
+
+    const camOffset = this.camera.position.clone().sub(this.controls.target);
+    const distance = Math.max(0.5, camOffset.length());
+
+    const canvasRect = this.container.getBoundingClientRect();
+    const panelEl = typeof document !== 'undefined' ? document.getElementById('config-panel') : null;
+    const headerEl = typeof document !== 'undefined' ? document.querySelector('header') : null;
+
+    const { ndcX, ndcY } = computeUnobstructedViewportCenter({
+      canvas: canvasRect,
+      panel: panelEl ? panelEl.getBoundingClientRect() : null,
+      header: headerEl ? headerEl.getBoundingClientRect() : null
+    });
+
+    const { rightShift, upShift } = computeViewportPanScalars({
+      ndcX,
+      ndcY,
+      distance,
+      fovDeg: this.camera.fov,
+      aspect: this.camera.aspect
+    });
+
+    this.camera.updateMatrixWorld();
+    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0).normalize();
+    const up = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1).normalize();
+    const panOffset = new THREE.Vector3()
+      .addScaledVector(right, rightShift)
+      .addScaledVector(up, upShift);
+
+    const nextTarget = houseCenter.clone().add(panOffset);
+    const nextPosition = nextTarget.clone().add(camOffset);
+
+    this.flyCamera(nextPosition, nextTarget, this.controls.minDistance, this.camera.near);
     this.requestRender();
   }
 

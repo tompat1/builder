@@ -67,9 +67,9 @@
           id="btn-pan-center"
           type="button"
           class="view-pan-center"
-          :title="t('tools.resetView')"
-          :aria-label="t('tools.resetView')"
-          @click="engine?.resetView()"
+          :title="t('tools.panCenter')"
+          :aria-label="t('tools.panCenter')"
+          @click="centerInViewport()"
         >
           <span class="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true"></span>
         </button>
@@ -1013,11 +1013,16 @@ function panView(dx: number, dy: number) {
   engine?.panView(dx, dy);
 }
 
+function centerInViewport() {
+  engine?.centerInViewport();
+}
+
 defineExpose({
   getCanvas: () => engine?.getCanvas(),
   zoomIn: () => engine?.zoomIn(),
   zoomOut: () => engine?.zoomOut(),
   panView,
+  centerInViewport,
   resetView: () => engine?.resetView(),
   reframeInterior: () => engine?.reframeInterior(),
   frameFramingStep: (step: number) => engine?.frameFramingStep(step),

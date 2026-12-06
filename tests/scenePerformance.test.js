@@ -7,6 +7,10 @@ import {
   batchBoxMeshesInGroup,
   worldBoundsForTarget
 } from '../src/three-engine/instancedBatch.ts';
+import {
+  computeUnobstructedViewportCenter,
+  computeViewportPanScalars
+} from '../src/three-engine/viewportCenter.ts';
 
 test('disposeGroupChildren frees geometries, materials, and uncached textures while keeping cached textures', () => {
   const group = new THREE.Group();
@@ -118,4 +122,37 @@ test('batchBoxMeshesInGroup collapses repeated untextured box meshes into Instan
 
   // Textured meshes + slot meshes remain intact (4 untouched + 1 instanced = 5 children)
   assert.equal(group.children.length, 5);
+});
+
+test('computeUnobstructedViewportCenter centers house inside remaining 3D viewport beside desktop dashboard or above mobile sheet', () => {
+  // Desktop: 1400×900 canvas, 72px header, 400px right dashboard at right edge
+  const desktop = computeUnobstructedViewportCenter({
+    canvas: { left: 0, top: 0, right: 1400, bottom: 900, width: 1400, height: 900 },
+    panel: { left: 976, top: 96, right: 1376, bottom: 876, width: 400, height: 780 },
+    header: { left: 0, top: 0, right: 1400, bottom: 72, width: 1400, height: 72 }
+  });
+  // Right inset = 1400 - 976 = 424 => safeW = 976 => centerX = 488
+  assert.equal(desktop.centerX, 488);
+  // Top inset = 72 => safeH = 828 => centerY = 72 + 414 = 486
+  assert.equal(desktop.centerY, 486);
+  assert.ok(desktop.ndcX < 0, 'Desktop right dashboard shifts target center left of raw canvas center');
+
+  const scalars = computeViewportPanScalars({
+    ndcX: desktop.ndcX,
+    ndcY: desktop.ndcY,
+    distance: 10,
+    fovDeg: 45,
+    aspect: 1400 / 900
+  });
+  assert.ok(scalars.rightShift > 0, 'Camera shifts right so the house moves left into unobstructed area');
+
+  // Mobile: 390×844 canvas, 64px header, 320px bottom sheet
+  const mobile = computeUnobstructedViewportCenter({
+    canvas: { left: 0, top: 0, right: 390, bottom: 844, width: 390, height: 844 },
+    panel: { left: 0, top: 524, right: 390, bottom: 844, width: 390, height: 320 },
+    header: { left: 0, top: 0, right: 390, bottom: 64, width: 390, height: 64 }
+  });
+  assert.equal(mobile.centerX, 195);
+  assert.equal(mobile.centerY, 64 + (844 - 64 - 320) / 2);
+  assert.ok(mobile.ndcY > 0, 'Mobile bottom sheet shifts target center upward into unobstructed sky area');
 });
