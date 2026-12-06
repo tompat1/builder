@@ -10742,7 +10742,7 @@ export class HouseScene {
     }
     this.camera.updateMatrixWorld();
     const dist = this.camera.position.distanceTo(this.controls.target);
-    const step = Math.max(0.45, dist * 0.12);
+    const step = Math.max(0.2, dist * 0.055);
     const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0).normalize();
     const up = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1).normalize();
     // Moving the camera opposite to (dx, dy) shifts the house in the (dx, dy) screen direction.
