@@ -108,6 +108,7 @@ import {
   loftStairClearRect,
   maximizeLoftBedroom,
   loftRailBlockedSpans,
+  loftSupportPostZs,
   subtractRailSpans,
   type LoftBounds
 } from './loftLevel';
@@ -8686,6 +8687,42 @@ export class HouseScene {
         sectionGroup.add(header);
       } else {
         addFloorPanel(sectionW, loftD, startX + sectionW / 2, 0);
+      }
+
+      // 2b. Vertical Glulam Support Columns (Limträpelare 90×90 mm) carrying the open edge & stair corner down to the floor
+      if (!isConcrete && sectionW < interiorW * 0.95) {
+        const postW = 0.09;
+        const postBottomY = INTERIOR_FLOOR_TOP;
+        const postTopY = loftElev - joistH;
+        const postH = Math.max(0.5, postTopY - postBottomY);
+        const shoeMat = new THREE.MeshStandardMaterial({
+          color: '#334155',
+          roughness: 0.45,
+          metalness: 0.65
+        });
+        const postZs = loftSupportPostZs({
+          loftD,
+          openingDepth: opening ? opening.depth : 0,
+          stairPos,
+          postW
+        });
+        for (const pz of postZs) {
+          const post = new THREE.Mesh(
+            new THREE.BoxGeometry(postW, postH, postW),
+            timberMat
+          );
+          post.position.set(edgeX, postBottomY + postH / 2, pz);
+          post.castShadow = true;
+          post.receiveShadow = true;
+          sectionGroup.add(post);
+
+          const shoe = new THREE.Mesh(
+            new THREE.BoxGeometry(postW + 0.012, 0.06, postW + 0.012),
+            shoeMat
+          );
+          shoe.position.set(edgeX, postBottomY + 0.03, pz);
+          sectionGroup.add(shoe);
+        }
       }
 
       // 3. Safety Railing (Skyddsräcke 850 mm) along the open inner edge.

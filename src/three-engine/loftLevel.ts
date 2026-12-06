@@ -340,6 +340,61 @@ export interface LoftRoomBox {
 }
 
 /**
+ * Compute Z coordinates along an open loft edge where vertical glulam support
+ * columns (limträpelare) must stand so the carrier beam and stair-opening corner
+ * are always structurally supported down to the floor slab.
+ */
+export function loftSupportPostZs(args: {
+  loftD: number;
+  openingDepth: number;
+  stairPos: 'front' | 'middle' | 'back';
+  postW?: number;
+  maxClearSpan?: number;
+}): number[] {
+  const { loftD, openingDepth, stairPos } = args;
+  const postW = args.postW ?? 0.09;
+  const maxSpan = args.maxClearSpan ?? 3.4;
+  const halfD = loftD / 2;
+  const endInset = postW / 2;
+  const zs: number[] = [];
+
+  const addSpanWithMidPosts = (zA: number, zB: number) => {
+    const span = Math.abs(zB - zA);
+    if (span <= maxSpan) return;
+    const segments = Math.ceil(span / maxSpan);
+    for (let i = 1; i < segments; i += 1) {
+      zs.push(zA + ((zB - zA) * i) / segments);
+    }
+  };
+
+  if (openingDepth <= 0.01) {
+    const zMin = -halfD + endInset;
+    const zMax = halfD - endInset;
+    zs.push(zMin, zMax);
+    addSpanWithMidPosts(zMin, zMax);
+    return zs.sort((a, b) => a - b);
+  }
+
+  if (stairPos === 'middle') {
+    const zMin = -halfD + endInset;
+    const zMax = halfD - endInset;
+    const zLeft = -openingDepth / 2;
+    const zRight = openingDepth / 2;
+    zs.push(zMin, zLeft, zRight, zMax);
+    addSpanWithMidPosts(zMin, zLeft);
+    addSpanWithMidPosts(zRight, zMax);
+    return zs.sort((a, b) => a - b);
+  }
+
+  const stairEndSign = stairPos === 'back' ? -1 : 1;
+  const cornerZ = stairEndSign * (halfD - openingDepth);
+  const farWallZ = -stairEndSign * (halfD - endInset);
+  zs.push(cornerZ, farWallZ);
+  addSpanWithMidPosts(cornerZ, farWallZ);
+  return zs.sort((a, b) => a - b);
+}
+
+/**
  * Stair floor opening in house-local coordinates for a side loft (vanster / hoger).
  * Front/back decks use the same numbers before the host rotation is applied.
  */
