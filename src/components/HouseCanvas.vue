@@ -206,6 +206,24 @@
       </div>
     </transition>
 
+    <!-- Interior Walkthrough Dimension Pills (when toggled on) -->
+    <div
+      v-if="walkthroughState.active && showWalkthroughDimensions"
+      id="walkthrough-interior-dimensions"
+      class="pointer-events-none absolute inset-0 z-30 overflow-hidden"
+      aria-hidden="true"
+    >
+      <div
+        v-for="item in visibleInteriorDimensions"
+        :key="item.id"
+        class="absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border border-orange-400/50 bg-slate-950/90 px-2.5 py-1 text-[11px] font-bold tabular-nums text-white shadow-lg"
+        :style="{ left: `${item.x}px`, top: `${item.y}px` }"
+      >
+        <span class="mr-1.5 text-orange-300">{{ interiorDimLabel(item.kind) }}</span>
+        <span>{{ formatInteriorMm(item.valueMm) }}</span>
+      </div>
+    </div>
+
     <!-- Door Fly-In Interior Walkthrough HUD -->
     <transition
       enter-active-class="transition duration-200 ease-out"
@@ -232,6 +250,24 @@
             </p>
           </div>
           <div class="flex shrink-0 items-center gap-1.5">
+            <button
+              id="btn-walkthrough-measures"
+              type="button"
+              class="flex h-9 w-9 items-center justify-center rounded-xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+              :class="showWalkthroughDimensions ? 'bg-white text-slate-950' : 'bg-white/10 text-white hover:bg-white/20'"
+              :aria-pressed="showWalkthroughDimensions"
+              :aria-label="t('walkthrough.measures')"
+              :title="t('walkthrough.measures')"
+              @click="toggleWalkthroughDimensions()"
+            >
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z" />
+                <path d="m14.5 12.5 2-2" />
+                <path d="m11.5 9.5 2-2" />
+                <path d="m8.5 6.5 2-2" />
+                <path d="m17.5 15.5 2-2" />
+              </svg>
+            </button>
             <button
               id="btn-walkthrough-settings"
               type="button"
@@ -313,9 +349,9 @@
             <div class="grid grid-cols-3 gap-1 rounded-xl bg-white/10 p-0.5">
               <button
                 v-for="opt in [
-                  { fov: 58, key: 'walkthrough.angleNormal' },
-                  { fov: 74, key: 'walkthrough.angleWide' },
-                  { fov: 88, key: 'walkthrough.angleUltra' }
+                  { fov: 44, key: 'walkthrough.angleNormal' },
+                  { fov: 48, key: 'walkthrough.angleWide' },
+                  { fov: 58, key: 'walkthrough.angleUltra' }
                 ]"
                 :key="opt.fov"
                 type="button"
@@ -478,7 +514,33 @@ let engine: HouseScene | null = null;
 let lastLoftRailKey = '';
 const showDragHint = ref(false);
 const compassDial = ref(0);
-const showWalkthroughSettings = ref(true);
+const showWalkthroughSettings = ref(false);
+const showWalkthroughDimensions = ref(false);
+const interiorDimensions = ref<{
+  id: string;
+  kind: 'width' | 'depth' | 'highWall' | 'lowWall' | 'underLoft';
+  valueMm: number;
+  x: number;
+  y: number;
+  visible: boolean;
+}[]>([]);
+const visibleInteriorDimensions = computed(() =>
+  interiorDimensions.value.filter((item) => item.visible)
+);
+
+function toggleWalkthroughDimensions() {
+  showWalkthroughDimensions.value = !showWalkthroughDimensions.value;
+  engine?.setWalkthroughDimensionsVisible(showWalkthroughDimensions.value);
+}
+
+function interiorDimLabel(kind: 'width' | 'depth' | 'highWall' | 'lowWall' | 'underLoft') {
+  return t(`walkthrough.dim.${kind}`);
+}
+
+function formatInteriorMm(mm: number) {
+  const m = (mm / 1000).toFixed(2);
+  return locale.value === 'sv' ? `${m.replace('.', ',')} m` : `${m} m`;
+}
 let fullscreenBeforeWalkthrough: boolean | null = null;
 const walkthroughState = ref<WalkthroughState>({
   active: false,
@@ -708,6 +770,10 @@ onMounted(() => {
       store.selectSlot(slotId);
       if (slot?.type === 'door' || slot?.type === 'gate') store.selectCategory('doors');
       else if (slot?.type === 'window') store.selectCategory('windows');
+    };
+
+    engine.onInteriorDimensions = (items) => {
+      interiorDimensions.value = items;
     };
 
     engine.onWalkthroughState = (state) => {

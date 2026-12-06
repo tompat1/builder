@@ -233,7 +233,10 @@ function layout(note: HouseNote) {
   };
 }
 
-const visibleNotes = computed(() => store.notes.filter((note) => noteVisibleInView(note, store.viewMode)));
+const visibleNotes = computed(() => {
+  const effectiveView = store.doorWalkthroughActive ? 'insida' : store.viewMode;
+  return store.notes.filter((note) => noteVisibleInView(note, effectiveView));
+});
 const placed = computed(() => visibleNotes.value.map((note) => ({ note, ...layout(note) })));
 const stuck = computed(() => placed.value.filter((item) => item.stuck));
 const loose = computed(() => placed.value.filter((item) => !item.stuck));

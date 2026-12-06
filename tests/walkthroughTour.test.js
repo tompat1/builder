@@ -85,6 +85,8 @@ test('Door-click walkthrough is wired end-to-end in HouseScene and HouseCanvas',
   assert.match(scene, /this\.doorRigs\.set\(/);
   assert.match(scene, /this\.stepWalkthrough\(\)/);
   assert.match(canvas, /id="door-walkthrough-hud"/);
+  assert.match(canvas, /id="btn-walkthrough-measures"/);
+  assert.match(canvas, /id="walkthrough-interior-dimensions"/);
   assert.match(canvas, /id="door-walkthrough-settings"/);
   assert.match(canvas, /store\.setIsFullscreen\(true\)/);
   assert.match(canvas, /engine\?\.startDoorWalkthrough\(slotId\)/);
@@ -99,16 +101,16 @@ test('walkthrough settings clamp bounds, widen interior FOV, apply camera level,
     zoomOutMode: true
   });
   assert.equal(clamped.speed, 2.5);
-  assert.equal(clamped.fov, 92);
+  assert.equal(clamped.fov, 68);
   assert.equal(clamped.eyeLevelOffset, -0.3);
   assert.equal(clamped.zoomOutMode, true);
 
-  // Exterior approach stays at 45°; interior uses wide-angle FOV (+12° in zoom-out mode, capped at 96°)
+  // Exterior approach stays at 45°; interior uses natural 48° vertical FOV (+8° in zoom-out mode)
   assert.equal(effectiveWalkthroughFov(DEFAULT_WALKTHROUGH_SETTINGS, false, 45), 45);
-  assert.equal(effectiveWalkthroughFov(DEFAULT_WALKTHROUGH_SETTINGS, true, 45), 74);
+  assert.equal(effectiveWalkthroughFov(DEFAULT_WALKTHROUGH_SETTINGS, true, 45), 48);
   assert.equal(
     effectiveWalkthroughFov({ ...DEFAULT_WALKTHROUGH_SETTINGS, zoomOutMode: true }, true, 45),
-    86
+    56
   );
 
   // Camera level shifts Y and zoom-out pulls camera back along view ray

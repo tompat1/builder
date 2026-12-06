@@ -90,6 +90,7 @@ import { paintBoards } from '../color/paint';
 import {
   INTERIOR_FLOOR_TOP,
   LOFT_FLOORBOARD,
+  LOFT_JOIST,
   curvedLoftStair,
   canSelectInteriorRoom,
   groundIsLockedInLoft,
@@ -324,6 +325,9 @@ export class HouseScene {
   private houseGroup: THREE.Group;
   private roofGroup: THREE.Group;
   private loftGroup: THREE.Group;
+  private interiorDimensionsGroup: THREE.Group;
+  private interiorDimAnchors: { id: string; kind: 'width' | 'depth' | 'highWall' | 'lowWall' | 'underLoft'; valueMm: number; pos: THREE.Vector3 }[] = [];
+  private showWalkthroughDimensions = false;
   /** Pieces of a front or back loft go here so the whole deck can turn. */
   private loftBuildParent: THREE.Group | null = null;
   private loftMaterialState = new WeakMap<THREE.Material, {
@@ -496,6 +500,14 @@ export class HouseScene {
   public onRoomSelect?: (id: string) => void;
   public onUtilityCoreChange?: (present: boolean) => void;
   public onWalkthroughState?: (state: WalkthroughState) => void;
+  public onInteriorDimensions?: (items: {
+    id: string;
+    kind: 'width' | 'depth' | 'highWall' | 'lowWall' | 'underLoft';
+    valueMm: number;
+    x: number;
+    y: number;
+    visible: boolean;
+  }[]) => void;
   private selectedRoomId: string | null = null;
   public onInteractionComplete?: () => void;
   private draggingSlot: {
@@ -703,12 +715,14 @@ export class HouseScene {
     this.trussesGroup = new THREE.Group();
     this.roofGroup = new THREE.Group();
     this.loftGroup = new THREE.Group();
+    this.interiorDimensionsGroup = new THREE.Group();
+    this.interiorDimensionsGroup.visible = false;
     this.dimensionsGroup = new THREE.Group();
     this.interiorGroup = new THREE.Group();
     this.drywallMat = new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      roughness: 0.88,
-      metalness: 0.02,
+      color: '#f6f2eb',
+      roughness: 0.86,
+      metalness: 0.01,
       side: THREE.DoubleSide
     });
 
@@ -720,6 +734,7 @@ export class HouseScene {
     this.houseGroup.add(this.trussesGroup);
     this.houseGroup.add(this.roofGroup);
     this.houseGroup.add(this.loftGroup);
+    this.houseGroup.add(this.interiorDimensionsGroup);
     this.houseGroup.add(this.interiorGroup);
     this.scene.add(this.houseGroup);
     this.scene.add(this.concreteGroup);
@@ -2213,6 +2228,8 @@ export class HouseScene {
     disposeGroupChildren(this.trussesGroup);
     disposeGroupChildren(this.roofGroup);
     disposeGroupChildren(this.loftGroup);
+    disposeGroupChildren(this.interiorDimensionsGroup);
+    this.interiorDimAnchors = [];
     // We preserve interiorGroup so rooms don't disappear when resizing the house or changing materials.
     disposeGroupChildren(this.dimensionsGroup);
     if (this.highlightBox) {
@@ -2370,14 +2387,18 @@ export class HouseScene {
     // 6. Exposed Roof Rafters (Taksparrar cc 600)
     this.buildRafters(w, d, h, wallThick);
 
-    // 6b. Drywall Ceiling & Interior Gable Wall Drywall (Gipstak och invändig gips)
+    // 6b. Drywall Ceiling & Interior Baseboards (Gipstak och golvlister)
     this.ceilingDrywallGroup = this.buildDrywallCeiling(w, d, h);
     this.innerWallsGroup.add(this.ceilingDrywallGroup);
+    this.buildInteriorBaseboards(w, d, wallThick);
 
     // 7. Loft Construction
     if (this.currentConfig.hasLoft) {
       this.buildLoft(w, d, h, wallThick);
     }
+
+    // 7a. Interior Walkthrough Dimension Lines (shown when toggled on in walkthrough mode)
+    this.buildInteriorDimensionLines(w, d, h, wallThick);
 
     // 7b. Collapse repeated untextured box members (studs, joists, rafters, terrace decking) into InstancedMesh draw calls
     batchBoxMeshesInGroup(this.framingGroup);
@@ -9155,6 +9176,187 @@ export class HouseScene {
   }
 
   // --- Dimension Lines with 3D/Screen Coordinate Projection ---
+  /** Warm spruce baseboards (golvlist 14×75 mm) along the 4 interior walls to ground the room visually. */
+  private buildInteriorBaseboards(w: number, d: number, wallThick: number) {
+    const innerW = Math.max(0.4, w - wallThick * 2);
+    const innerD = Math.max(0.4, d - wallThick * 2);
+    const baseH = 0.075;
+    const baseT = 0.016;
+    const y = INTERIOR_FLOOR_TOP + baseH / 2;
+    const baseboardMat = new THREE.MeshStandardMaterial({
+      color: '#e6d8c3',
+      roughness: 0.55,
+      metalness: 0.02
+    });
+
+    const addRun = (rw: number, rd: number, x: number, z: number) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(rw, baseH, rd), baseboardMat);
+      mesh.position.set(x, y, z);
+      mesh.receiveShadow = true;
+      this.innerWallsGroup.add(mesh);
+    };
+
+    // Front, back, left, right interior wall bases
+    addRun(innerW, baseT, 0, innerD / 2 - baseT / 2);
+    addRun(innerW, baseT, 0, -innerD / 2 + baseT / 2);
+    addRun(baseT, innerD, -innerW / 2 + baseT / 2, 0);
+    addRun(baseT, innerD, innerW / 2 - baseT / 2, 0);
+  }
+
+  /** Interior width, length, wall height, and under-loft clearance lines for walkthrough mode. */
+  private buildInteriorDimensionLines(w: number, d: number, h: number, wallThick: number) {
+    disposeGroupChildren(this.interiorDimensionsGroup);
+    this.interiorDimAnchors = [];
+
+    const innerW = Math.max(0.4, w - wallThick * 2);
+    const innerD = Math.max(0.4, d - wallThick * 2);
+    const hx = innerW / 2;
+    const hz = innerD / 2;
+    const floorY = INTERIOR_FLOOR_TOP + 0.04;
+    const inset = 0.14;
+
+    const lineMat = new THREE.LineBasicMaterial({
+      color: '#ff5a00',
+      linewidth: 1.5
+    });
+
+    const addDimSegment = (a: THREE.Vector3, b: THREE.Vector3) => {
+      const geo = new THREE.BufferGeometry().setFromPoints([a, b]);
+      this.interiorDimensionsGroup.add(new THREE.Line(geo, lineMat));
+    };
+
+    // Interior Width (front & back floor edges)
+    const zW = hz - inset;
+    addDimSegment(new THREE.Vector3(-hx + inset, floorY, zW), new THREE.Vector3(hx - inset, floorY, zW));
+    addDimSegment(new THREE.Vector3(-hx + inset, floorY, -zW), new THREE.Vector3(hx - inset, floorY, -zW));
+    this.interiorDimAnchors.push({
+      id: 'int-width-front',
+      kind: 'width',
+      valueMm: Math.round(innerW * 1000),
+      pos: new THREE.Vector3(0, floorY + 0.06, zW)
+    });
+    this.interiorDimAnchors.push({
+      id: 'int-width-back',
+      kind: 'width',
+      valueMm: Math.round(innerW * 1000),
+      pos: new THREE.Vector3(0, floorY + 0.06, -zW)
+    });
+
+    // Interior Length / Depth (left & right floor edges)
+    const xD = hx - inset;
+    addDimSegment(new THREE.Vector3(-xD, floorY, -hz + inset), new THREE.Vector3(-xD, floorY, hz - inset));
+    addDimSegment(new THREE.Vector3(xD, floorY, -hz + inset), new THREE.Vector3(xD, floorY, hz - inset));
+    this.interiorDimAnchors.push({
+      id: 'int-depth-left',
+      kind: 'depth',
+      valueMm: Math.round(innerD * 1000),
+      pos: new THREE.Vector3(-xD, floorY + 0.06, 0)
+    });
+    this.interiorDimAnchors.push({
+      id: 'int-depth-right',
+      kind: 'depth',
+      valueMm: Math.round(innerD * 1000),
+      pos: new THREE.Vector3(xD, floorY + 0.06, 0)
+    });
+
+    // Interior Wall Heights (high wall & low wall corners)
+    const ceilingAt = (x: number, z: number) => {
+      if (this.roofFallsAlongWidth()) {
+        return Math.max(INTERIOR_FLOOR_TOP + 1.5, this.widthFallPlateY(x) - 0.16);
+      }
+      return Math.max(INTERIOR_FLOOR_TOP + 1.5, loftCeilingY(this.roofSlope(), d, h, z));
+    };
+
+    const cornerA = new THREE.Vector3(-hx + inset, 0, hz - inset);
+    const cornerB = new THREE.Vector3(hx - inset, 0, -hz + inset);
+    const ceilA = ceilingAt(cornerA.x, cornerA.z);
+    const ceilB = ceilingAt(cornerB.x, cornerB.z);
+    const highCorner = ceilA >= ceilB ? { x: cornerA.x, z: cornerA.z, top: ceilA } : { x: cornerB.x, z: cornerB.z, top: ceilB };
+    const lowCorner = ceilA >= ceilB ? { x: cornerB.x, z: cornerB.z, top: ceilB } : { x: cornerA.x, z: cornerA.z, top: ceilA };
+
+    addDimSegment(
+      new THREE.Vector3(highCorner.x, INTERIOR_FLOOR_TOP, highCorner.z),
+      new THREE.Vector3(highCorner.x, highCorner.top, highCorner.z)
+    );
+    this.interiorDimAnchors.push({
+      id: 'int-height-high',
+      kind: 'highWall',
+      valueMm: Math.round((highCorner.top - INTERIOR_FLOOR_TOP) * 1000),
+      pos: new THREE.Vector3(highCorner.x, (INTERIOR_FLOOR_TOP + highCorner.top) / 2, highCorner.z)
+    });
+
+    if (Math.abs(highCorner.top - lowCorner.top) > 0.12) {
+      addDimSegment(
+        new THREE.Vector3(lowCorner.x, INTERIOR_FLOOR_TOP, lowCorner.z),
+        new THREE.Vector3(lowCorner.x, lowCorner.top, lowCorner.z)
+      );
+      this.interiorDimAnchors.push({
+        id: 'int-height-low',
+        kind: 'lowWall',
+        valueMm: Math.round((lowCorner.top - INTERIOR_FLOOR_TOP) * 1000),
+        pos: new THREE.Vector3(lowCorner.x, (INTERIOR_FLOOR_TOP + lowCorner.top) / 2, lowCorner.z)
+      });
+    }
+
+    // Clear height under loft joists
+    if (this.currentConfig.hasLoft) {
+      const underLoftY = loftJoistTop(h) - LOFT_JOIST;
+      const loftBounds = this.loftLimits();
+      const lx = loftBounds ? (loftBounds.minX + loftBounds.maxX) / 2 : -hx / 2;
+      const lz = loftBounds ? (loftBounds.minZ + loftBounds.maxZ) / 2 : 0;
+      addDimSegment(
+        new THREE.Vector3(lx, INTERIOR_FLOOR_TOP, lz),
+        new THREE.Vector3(lx, underLoftY, lz)
+      );
+      this.interiorDimAnchors.push({
+        id: 'int-under-loft',
+        kind: 'underLoft',
+        valueMm: Math.round((underLoftY - INTERIOR_FLOOR_TOP) * 1000),
+        pos: new THREE.Vector3(lx, (INTERIOR_FLOOR_TOP + underLoftY) / 2, lz)
+      });
+    }
+
+    this.interiorDimensionsGroup.visible = Boolean(this.walkthrough?.active && this.showWalkthroughDimensions);
+  }
+
+  public setWalkthroughDimensionsVisible(show: boolean) {
+    this.showWalkthroughDimensions = show;
+    this.interiorDimensionsGroup.visible = Boolean(this.walkthrough?.active && show);
+    this.publishInteriorDimensions();
+    this.requestRender();
+  }
+
+  private publishInteriorDimensions() {
+    if (!this.onInteriorDimensions) return;
+    if (!this.walkthrough?.active || !this.showWalkthroughDimensions) {
+      this.onInteriorDimensions([]);
+      return;
+    }
+    const width = this.container.clientWidth;
+    const height = this.container.clientHeight;
+    const shell = this.timberShell();
+    const out = this.interiorDimAnchors.map((anchor) => {
+      const world = new THREE.Vector3(
+        shell.x + anchor.pos.x,
+        anchor.pos.y,
+        shell.z + anchor.pos.z
+      );
+      const proj = world.project(this.camera);
+      const x = ((proj.x + 1) * width) / 2;
+      const y = ((-proj.y + 1) * height) / 2;
+      const visible = proj.z > -1 && proj.z < 1 && x > 24 && x < width - 24 && y > 24 && y < height - 24;
+      return {
+        id: anchor.id,
+        kind: anchor.kind,
+        valueMm: anchor.valueMm,
+        x,
+        y,
+        visible
+      };
+    });
+    this.onInteriorDimensions(out);
+  }
+
   private buildDimensionLines(w: number, d: number, h: number) {
     buildDimensionLinesMesh({
       dimensionsGroup: this.dimensionsGroup,
@@ -11313,6 +11515,9 @@ export class HouseScene {
     this.camera.fov = wt.savedFov;
     this.camera.near = restoreNear;
     this.camera.updateProjectionMatrix();
+    this.interiorDimensionsGroup.visible = false;
+    this.publishInteriorDimensions();
+    this.placeSun();
     this.walkthrough = null;
     this.emitWalkthroughState();
 
@@ -11350,8 +11555,8 @@ export class HouseScene {
     this.controls.target.copy(this.camera.position).addScaledVector(forward, FIRST_PERSON_PIVOT_M);
     this.controls.minDistance = 0.05;
     this.controls.maxDistance = 0.15;
-    this.controls.minPolarAngle = 0.15;
-    this.controls.maxPolarAngle = Math.PI - 0.15;
+    this.controls.minPolarAngle = 0.55;
+    this.controls.maxPolarAngle = Math.PI - 0.35;
     this.controls.enablePan = false;
     this.controls.enableZoom = false;
     this.controls.update();
@@ -11521,8 +11726,8 @@ export class HouseScene {
 
     this.controls.minDistance = 0.05;
     this.controls.maxDistance = 0.15;
-    this.controls.minPolarAngle = 0.15;
-    this.controls.maxPolarAngle = Math.PI - 0.15;
+    this.controls.minPolarAngle = 0.55;
+    this.controls.maxPolarAngle = Math.PI - 0.35;
     this.controls.enablePan = false;
     this.controls.enableZoom = false;
 
@@ -11586,9 +11791,15 @@ export class HouseScene {
     const raw = wt.stageElapsedMs / Math.max(1, stage.durationMs);
     const t = easeInOutCubic(raw);
 
-    // Once entering the house (stage 'enter' or later), engage fullscreen + wide-angle FOV
+    // Once entering the house (stage 'enter' or later), engage fullscreen + wide-angle FOV + warm interior bounce light
     if (stage.id !== 'approach' && !wt.enteredInterior) {
       wt.enteredInterior = true;
+      this.interiorDimensionsGroup.visible = this.showWalkthroughDimensions;
+      if (this.interiorFillLight) {
+        this.interiorFillLight.color.set(0xfff1dc);
+        this.interiorFillLight.intensity = 1.65;
+        this.interiorFillLight.distance = 18;
+      }
     }
 
     wt.basePos.lerpVectors(wt.fromPos, stage.position, t);
@@ -12106,6 +12317,7 @@ export class HouseScene {
     this.stepShell();
     this.renderer.render(this.scene, this.camera);
     this.publishDimensionLabels();
+    this.publishInteriorDimensions();
     this.publishNoteAnchors();
     this.publishNotePlanes();
     this.publishMeasure();
@@ -12177,6 +12389,9 @@ export class HouseScene {
     disposeGroupChildren(this.trussesGroup);
     disposeGroupChildren(this.roofGroup);
     disposeGroupChildren(this.loftGroup);
+    disposeGroupChildren(this.interiorDimensionsGroup);
+    this.interiorDimAnchors = [];
+    disposeGroupChildren(this.interiorDimensionsGroup);
     disposeGroupChildren(this.dimensionsGroup);
     disposeGroupChildren(this.interiorGroup);
     this.groundMesh = null;

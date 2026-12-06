@@ -44,7 +44,7 @@ export interface WalkthroughSettings {
 
 export const DEFAULT_WALKTHROUGH_SETTINGS: WalkthroughSettings = {
   speed: 1,
-  fov: 74,
+  fov: 48,
   eyeLevelOffset: 0,
   zoomOutMode: false
 };
@@ -57,7 +57,7 @@ export function clampWalkthroughSettings(
     ? Math.min(2.5, Math.max(0.4, Math.round(patch.speed * 100) / 100))
     : base.speed;
   const fov = typeof patch.fov === 'number' && Number.isFinite(patch.fov)
-    ? Math.min(92, Math.max(55, Math.round(patch.fov)))
+    ? Math.min(68, Math.max(40, Math.round(patch.fov)))
     : base.fov;
   const eyeLevelOffset = typeof patch.eyeLevelOffset === 'number' && Number.isFinite(patch.eyeLevelOffset)
     ? Math.min(0.45, Math.max(-0.3, Math.round(patch.eyeLevelOffset * 100) / 100))
@@ -74,7 +74,7 @@ export function effectiveWalkthroughFov(
   baseFov = 45
 ): number {
   if (!enteredInterior) return baseFov;
-  return settings.zoomOutMode ? Math.min(96, settings.fov + 12) : settings.fov;
+  return settings.zoomOutMode ? Math.min(72, settings.fov + 8) : settings.fov;
 }
 
 export function applyWalkthroughCameraModifiers(
