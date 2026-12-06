@@ -159,6 +159,7 @@ import {
   clampWalkthroughSettings,
   computeFirstPersonWalkPose,
   effectiveWalkthroughFov,
+  stepFirstPersonKeyboardMove,
   type WalkthroughRoomInfo,
   type WalkthroughSettings,
   type WalkthroughStage,
@@ -568,6 +569,8 @@ export class HouseScene {
   private walkthroughSettings: WalkthroughSettings = { ...DEFAULT_WALKTHROUGH_SETTINGS };
   private walkMarker: THREE.Group | null = null;
   private walkClickDown: { x: number; y: number } | null = null;
+  private navKeys = new Set<'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'>();
+  private lastNavStepNow = 0;
   private walkFlight: {
     fromPos: THREE.Vector3;
     toPos: THREE.Vector3;
@@ -748,6 +751,9 @@ export class HouseScene {
     this.animate();
 
     window.addEventListener('resize', this.onResize);
+    window.addEventListener('keydown', this.onWalkthroughKeyDown);
+    window.addEventListener('keyup', this.onWalkthroughKeyUp);
+    window.addEventListener('blur', this.onWalkthroughWindowBlur);
   }
 
   // --- Procedural Canvas Textures for Authentic Scandinavian Timber ---
@@ -11542,6 +11548,7 @@ export class HouseScene {
     this.publishInteriorDimensions();
     this.placeSun();
     this.walkthrough = null;
+    this.navKeys.clear();
     this.emitWalkthroughState();
 
     if (isInsideShell) {
@@ -11795,6 +11802,94 @@ export class HouseScene {
       this.walkFlight = null;
       this.enableFirstPersonLook();
     }
+  }
+
+  private onWalkthroughKeyDown = (e: KeyboardEvent) => {
+    if (!this.walkthrough?.active || !this.walkthrough.enteredInterior) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (
+      e.key !== 'ArrowUp'
+      && e.key !== 'ArrowDown'
+      && e.key !== 'ArrowLeft'
+      && e.key !== 'ArrowRight'
+    ) {
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    if (
+      target
+      && (target.tagName === 'INPUT'
+        || target.tagName === 'TEXTAREA'
+        || target.tagName === 'SELECT'
+        || target.isContentEditable)
+    ) {
+      return;
+    }
+    e.preventDefault();
+    const wasEmpty = this.navKeys.size === 0;
+    this.navKeys.add(e.key);
+    if (wasEmpty) {
+      this.lastNavStepNow = performance.now();
+    }
+    if (!this.walkthrough.completed && !this.walkthrough.paused) {
+      this.walkthrough.paused = true;
+      this.enableFirstPersonLook();
+      this.emitWalkthroughState();
+    }
+    if (this.walkFlight) {
+      this.walkFlight = null;
+      this.enableFirstPersonLook();
+    }
+    this.requestRender();
+  };
+
+  private onWalkthroughKeyUp = (e: KeyboardEvent) => {
+    if (
+      e.key === 'ArrowUp'
+      || e.key === 'ArrowDown'
+      || e.key === 'ArrowLeft'
+      || e.key === 'ArrowRight'
+    ) {
+      this.navKeys.delete(e.key);
+    }
+  };
+
+  private onWalkthroughWindowBlur = () => {
+    this.navKeys.clear();
+  };
+
+  private stepWalkthroughKeyboard() {
+    const wt = this.walkthrough;
+    if (!wt || !wt.active || !wt.enteredInterior || this.navKeys.size === 0) return;
+
+    const now = performance.now();
+    const dtSec = this.lastNavStepNow > 0 ? Math.min(0.05, Math.max(0, (now - this.lastNavStepNow) / 1000)) : 1 / 60;
+    this.lastNavStepNow = now;
+
+    const forwardInput = (this.navKeys.has('ArrowUp') ? 1 : 0) - (this.navKeys.has('ArrowDown') ? 1 : 0);
+    const turnInput = (this.navKeys.has('ArrowLeft') ? 1 : 0) - (this.navKeys.has('ArrowRight') ? 1 : 0);
+    if (forwardInput === 0 && turnInput === 0) return;
+
+    const shell = this.timberShell();
+    const wallMarginM = Math.max(0.24, this.exteriorWallThickM() + 0.1);
+    const next = stepFirstPersonKeyboardMove({
+      position: this.camera.position,
+      target: this.controls.target,
+      shell,
+      wallMarginM,
+      forwardInput,
+      turnInput,
+      dtSec,
+      moveSpeedMps: 2.2 * this.walkthroughSettings.speed,
+      turnSpeedRadPerSec: 1.65,
+      pivotDistance: FIRST_PERSON_PIVOT_M
+    });
+
+    this.camera.position.copy(next.position);
+    this.controls.target.copy(next.target);
+    this.controls.update();
+    wt.basePos.copy(next.position);
+    wt.baseTarget.copy(next.target);
   }
 
   private stepWalkthrough() {
@@ -12322,8 +12417,11 @@ export class HouseScene {
     const walkthroughRunning = Boolean(
       this.walkthrough?.active && !this.walkthrough.paused && !this.walkthrough.completed
     );
+    const keyboardWalking = Boolean(
+      this.walkthrough?.active && this.walkthrough.enteredInterior && this.navKeys.size > 0
+    );
     const animating = Boolean(
-      this.cameraFlight || this.ghostFlight || this.shellFlight || walkthroughRunning || this.walkFlight
+      this.cameraFlight || this.ghostFlight || this.shellFlight || walkthroughRunning || this.walkFlight || keyboardWalking
     );
     const activeInteraction = Boolean(
       this.draggingRoom || this.draggingSlot || this.draggingFixture || this.measuring
@@ -12336,6 +12434,7 @@ export class HouseScene {
     this.needsRender = false;
     this.stepWalkthrough();
     this.stepWalkFlight();
+    this.stepWalkthroughKeyboard();
     this.stepCameraFlight();
     this.stepGhost();
     this.stepShell();
@@ -12390,6 +12489,10 @@ export class HouseScene {
     this.pendingRebuildState = null;
     this.framingPickCandidates = null;
     window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('keydown', this.onWalkthroughKeyDown);
+    window.removeEventListener('keyup', this.onWalkthroughKeyUp);
+    window.removeEventListener('blur', this.onWalkthroughWindowBlur);
+    this.navKeys.clear();
     this.controls.removeEventListener('start', this.onControlStart);
     this.controls.removeEventListener('change', this.onControlChange);
     if (this.dragTargetBox) {

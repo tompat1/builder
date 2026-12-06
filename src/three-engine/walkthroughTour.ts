@@ -367,3 +367,83 @@ export function buildWalkthroughStages(input: WalkthroughPlanInput): Walkthrough
 
   return stages;
 }
+
+export interface FirstPersonKeyboardMoveInput {
+  position: { x: number; y: number; z: number };
+  target: { x: number; y: number; z: number };
+  shell: { x: number; z: number; widthM: number; depthM: number };
+  wallMarginM: number;
+  /** +1 = forward (ArrowUp), -1 = backward (ArrowDown), 0 = stationary */
+  forwardInput: number;
+  /** +1 = turn left / CCW (ArrowLeft), -1 = turn right / CW (ArrowRight), 0 = straight */
+  turnInput: number;
+  dtSec: number;
+  moveSpeedMps?: number;
+  turnSpeedRadPerSec?: number;
+  pivotDistance?: number;
+}
+
+/**
+ * Pure first-person keyboard navigation step for desktop arrow-key walking:
+ * - ArrowUp / ArrowDown: move forward / backward along the horizontal look direction
+ * - ArrowLeft / ArrowRight: turn left / right in place around the viewer's eye
+ * Position stays clamped inside the house shell and preserves current floor/loft eye height.
+ */
+export function stepFirstPersonKeyboardMove(input: FirstPersonKeyboardMoveInput): {
+  position: THREE.Vector3;
+  target: THREE.Vector3;
+} {
+  const dt = Math.min(0.05, Math.max(0, input.dtSec));
+  const moveSpeed = input.moveSpeedMps ?? 2.2;
+  const turnSpeed = input.turnSpeedRadPerSec ?? 1.65;
+  const pivot = input.pivotDistance ?? FIRST_PERSON_PIVOT_M;
+
+  let dx = input.target.x - input.position.x;
+  let dy = input.target.y - input.position.y;
+  let dz = input.target.z - input.position.z;
+  const len = Math.hypot(dx, dy, dz);
+  if (len < 1e-5) {
+    dx = 0;
+    dy = 0;
+    dz = -1;
+  } else {
+    dx /= len;
+    dy /= len;
+    dz /= len;
+  }
+
+  if (input.turnInput !== 0 && dt > 0) {
+    const yaw = input.turnInput * turnSpeed * dt;
+    const cos = Math.cos(yaw);
+    const sin = Math.sin(yaw);
+    const rx = dx * cos + dz * sin;
+    const rz = -dx * sin + dz * cos;
+    dx = rx;
+    dz = rz;
+  }
+
+  let nextX = input.position.x;
+  let nextZ = input.position.z;
+  const horizLen = Math.hypot(dx, dz);
+  if (input.forwardInput !== 0 && dt > 0 && horizLen > 1e-4) {
+    const step = input.forwardInput * moveSpeed * dt;
+    const maxX = Math.max(0.2, input.shell.widthM / 2 - input.wallMarginM);
+    const maxZ = Math.max(0.2, input.shell.depthM / 2 - input.wallMarginM);
+    nextX = Math.min(
+      input.shell.x + maxX,
+      Math.max(input.shell.x - maxX, nextX + (dx / horizLen) * step)
+    );
+    nextZ = Math.min(
+      input.shell.z + maxZ,
+      Math.max(input.shell.z - maxZ, nextZ + (dz / horizLen) * step)
+    );
+  }
+
+  const nextPos = new THREE.Vector3(nextX, input.position.y, nextZ);
+  const nextTarget = new THREE.Vector3(
+    nextX + dx * pivot,
+    input.position.y + dy * pivot,
+    nextZ + dz * pivot
+  );
+  return { position: nextPos, target: nextTarget };
+}

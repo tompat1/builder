@@ -11,7 +11,8 @@ import {
   clampWalkthroughSettings,
   computeFirstPersonWalkPose,
   easeInOutCubic,
-  effectiveWalkthroughFov
+  effectiveWalkthroughFov,
+  stepFirstPersonKeyboardMove
 } from '../src/three-engine/walkthroughTour.ts';
 
 test('buildWalkthroughStages opens the door, flies inside, visits placed ground rooms, and ascends to the loft', () => {
@@ -168,4 +169,83 @@ test('computeFirstPersonWalkPose stands at average human eye height on ground or
   });
   assert.equal(loftPose.isOnLoft, true);
   assert.ok(loftPose.position.y <= 3.85 + 1e-4 && loftPose.position.y >= 3.5, 'Clamps loft eye height strictly below the sloped roof ceiling');
+});
+
+test('stepFirstPersonKeyboardMove walks forward/backward, turns left/right, and stays inside walls', () => {
+  const shell = { x: 0, z: 0, widthM: 6.0, depthM: 6.6 };
+  const startPos = { x: 0, y: 1.82, z: 0 };
+  const startTarget = { x: 0, y: 1.82, z: -FIRST_PERSON_PIVOT_M };
+
+  // Forward (ArrowUp) moves along -Z and preserves eye height
+  const fwd = stepFirstPersonKeyboardMove({
+    position: startPos,
+    target: startTarget,
+    shell,
+    wallMarginM: 0.3,
+    forwardInput: 1,
+    turnInput: 0,
+    dtSec: 0.05,
+    moveSpeedMps: 2.0
+  });
+  assert.ok(Math.abs(fwd.position.z - -0.1) < 1e-5);
+  assert.equal(fwd.position.y, 1.82);
+
+  // Backward (ArrowDown) moves along +Z
+  const back = stepFirstPersonKeyboardMove({
+    position: startPos,
+    target: startTarget,
+    shell,
+    wallMarginM: 0.3,
+    forwardInput: -1,
+    turnInput: 0,
+    dtSec: 0.05,
+    moveSpeedMps: 2.0
+  });
+  assert.ok(Math.abs(back.position.z - 0.1) < 1e-5);
+
+  // Turn left (ArrowLeft) from facing -Z rotates look direction toward -X
+  const left = stepFirstPersonKeyboardMove({
+    position: startPos,
+    target: startTarget,
+    shell,
+    wallMarginM: 0.3,
+    forwardInput: 0,
+    turnInput: 1,
+    dtSec: 0.05,
+    turnSpeedRadPerSec: 2.0
+  });
+  assert.equal(left.position.x, 0);
+  assert.equal(left.position.z, 0);
+  assert.ok(left.target.x < -0.005, 'Turning left rotates look target toward -X');
+
+  // Turn right (ArrowRight) from facing -Z rotates look direction toward +X
+  const right = stepFirstPersonKeyboardMove({
+    position: startPos,
+    target: startTarget,
+    shell,
+    wallMarginM: 0.3,
+    forwardInput: 0,
+    turnInput: -1,
+    dtSec: 0.05,
+    turnSpeedRadPerSec: 2.0
+  });
+  assert.ok(right.target.x > 0.005, 'Turning right rotates look target toward +X');
+
+  // Clamps strictly inside the house walls
+  const clamped = stepFirstPersonKeyboardMove({
+    position: { x: 0, y: 1.82, z: -2.99 },
+    target: { x: 0, y: 1.82, z: -2.99 - FIRST_PERSON_PIVOT_M },
+    shell,
+    wallMarginM: 0.3,
+    forwardInput: 1,
+    turnInput: 0,
+    dtSec: 0.05,
+    moveSpeedMps: 2.0
+  });
+  assert.ok(clamped.position.z >= -3.0 - 1e-5);
+
+  // Wired in HouseScene.ts
+  const sceneSrc = readFileSync(new URL('../src/three-engine/HouseScene.ts', import.meta.url), 'utf8');
+  assert.match(sceneSrc, /onWalkthroughKeyDown/);
+  assert.match(sceneSrc, /stepWalkthroughKeyboard/);
 });
