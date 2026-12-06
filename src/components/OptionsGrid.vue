@@ -156,6 +156,42 @@
           </label>
         </div>
         <p class="text-[11px] text-slate-500 mt-1.5"><Cms k="category.heightHint" /></p>
+
+        <div class="mt-3 pt-3 border-t border-slate-200/80">
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <h4 class="text-xs font-bold text-slate-700 uppercase tracking-wider">
+              <Cms k="category.wallThickness" />
+            </h4>
+            <span
+              id="inner-dimensions-readout"
+              class="text-[11px] font-semibold tabular-nums text-slate-600"
+            >
+              {{ t('category.innerMeasures') }}: {{ centimetres(store.innerDimensions.width) }} × {{ centimetres(store.innerDimensions.depth) }} {{ t('category.unitCm') }} · {{ store.innerDimensions.areaSqMeters.toFixed(1) }} m²
+            </span>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <button
+              v-for="opt in WALL_THICKNESS_OPTIONS"
+              :key="opt.mm"
+              type="button"
+              :id="`option-wall-thickness-${opt.mm}`"
+              @click="store.setWallThickness(opt.mm)"
+              :class="[
+                'px-2.5 py-2 rounded-xl border text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900',
+                store.wallThicknessMm === opt.mm
+                  ? 'border-slate-900 ring-1 ring-slate-900 bg-slate-50/80 shadow-xs'
+                  : 'border-slate-200/90 bg-white hover:border-slate-300 hover:bg-slate-50/40'
+              ]"
+            >
+              <span class="block text-xs font-extrabold tabular-nums text-slate-900">
+                {{ opt.mm }} {{ t('category.unitMm') }}
+              </span>
+              <span class="block text-[10px] font-medium text-slate-500 leading-tight mt-0.5">
+                <Cms :k="opt.labelKey" />
+              </span>
+            </button>
+          </div>
+        </div>
         <p v-if="store.selectedSizeId === 'size-paabyggnad'" class="text-[11px] text-slate-600 mt-1.5 leading-snug">
           <Cms k="category.paabyggnadHint" />
         </p>
@@ -3289,6 +3325,7 @@ import CmsImage from './CmsImage.vue';
 import InteriorOptionsPanel from './options/InteriorOptionsPanel.vue';
 import {
   useConfigStore,
+  WALL_THICKNESS_OPTIONS,
   BUILDING_LIMITS,
   CLADDING_SIZES,
   MATERIAL_OPTIONS,

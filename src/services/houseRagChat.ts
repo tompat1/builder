@@ -47,6 +47,7 @@ export function snapshotFromConfigStore(store: ConfigStore): HouseRagSnapshot {
     widthMm: store.dimensions.width,
     depthMm: store.dimensions.depth,
     heightMm: store.dimensions.height,
+    wallThicknessMm: store.wallThicknessMm,
     roofType: store.activeRoof,
     roofName: roofObj?.name ?? store.activeRoof,
     roofCovering: store.roofCovering,

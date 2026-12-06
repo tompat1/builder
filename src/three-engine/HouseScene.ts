@@ -204,6 +204,8 @@ export interface SceneConfig {
   widthMm: number;
   depthMm: number;
   heightMm: number;
+  /** Exterior timber wall thickness in millimetres (default 180 mm). */
+  wallThicknessMm?: number;
   roofType: RoofId;
   roofCovering: RoofCovering;
   hasLoft: boolean;
@@ -1243,7 +1245,7 @@ export class HouseScene {
     const shell = this.timberShell();
     const w = shell.widthM;
     const d = shell.depthM;
-    const wt = 0.18;
+    const wt = this.exteriorWallThickM();
     const placement = this.currentConfig.loftPlacement ?? 'vanster';
     const isTwoLofts = this.currentConfig.loftCount === 'tva';
     const endOn = !isTwoLofts && (placement === 'fram' || placement === 'bak');
@@ -2247,7 +2249,7 @@ export class HouseScene {
     this.houseGroup.position.set(shell.x, 0, shell.z);
     this.dimensionsGroup.position.set(shell.x, 0, shell.z);
     const h = this.wallTopM();
-    const wallThick = 0.18; // standard 180mm modular wall (145mm stud + 22mm cladding + air gap)
+    const wallThick = this.exteriorWallThickM();
 
     // Materials - Authentic Scandinavian timber with tactile bump map
     const wallTexture = this.createVerticalPlankTexture(this.currentConfig.material);
@@ -2318,7 +2320,9 @@ export class HouseScene {
     this.foundationGroup.add(slab);
 
     // 2. Interior Floor
-    const floorGeo = new THREE.BoxGeometry(w - 0.28, 0.05, d - 0.28);
+    const floorW = Math.max(0.4, w - wallThick * 2 + 0.08);
+    const floorD = Math.max(0.4, d - wallThick * 2 + 0.08);
+    const floorGeo = new THREE.BoxGeometry(floorW, 0.05, floorD);
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.position.set(0, 0.275, 0);
     floor.receiveShadow = true;
@@ -2435,10 +2439,21 @@ export class HouseScene {
       return;
     }
     const shell = this.timberShell();
-    this.buildLoft(shell.widthM, shell.depthM, this.wallTopM(), 0.18);
+    this.buildLoft(shell.widthM, shell.depthM, this.wallTopM(), this.exteriorWallThickM());
     this.syncInteriorLightingLayers();
     this.syncLoftPresentation(true);
     this.requestRender();
+  }
+
+  /** Exterior timber wall thickness in metres (defaults to 180 mm). */
+  private exteriorWallThickM(): number {
+    const mm = this.currentConfig.wallThicknessMm ?? 180;
+    return Math.max(0.12, Math.min(0.45, mm / 1000));
+  }
+
+  /** Exterior structural stud/frame depth behind 25 mm cladding and 13 mm interior drywall. */
+  private exteriorStudDepthM(): number {
+    return Math.max(0.095, this.exteriorWallThickM() - 0.035);
   }
 
   /** Wall plate calculated so that the highest point on top of the roof equals heightMm. */
@@ -3563,7 +3578,7 @@ export class HouseScene {
   // --- Proper Architectural Timber Framing (Regelstomme 45x145 mm) ---
   private buildTimberFraming(w: number, d: number, h: number, wallThick: number, framingMat: THREE.Material) {
     const studThick = 0.045; // 45 mm
-    const studDepth = 0.145; // 145 mm
+    const studDepth = this.exteriorStudDepthM();
     const baseElevation = 0.25; // on top of slab foundation
     const isPulpettak = this.currentConfig.roofType === 'pulpettak';
     const isFlackt = this.currentConfig.roofType === 'flackt';
@@ -6534,7 +6549,7 @@ export class HouseScene {
     drywallGroup.rotation.y = rotY;
 
     const claddingThick = 0.025;
-    const studDepth = 0.145;
+    const studDepth = this.exteriorStudDepthM();
     const drywallThick = 0.013;
     // Finished drywall face sits on the inside face of the 145mm timber studs
     const dz = -(claddingThick / 2 + studDepth + drywallThick / 2);
@@ -11591,8 +11606,9 @@ export class HouseScene {
     if (this.interiorGroup.visible) targets.push(this.interiorGroup);
     const hits = this.raycaster.intersectObjects(targets, true);
     const shell = this.timberShell();
-    const maxX = shell.widthM / 2 - 0.2;
-    const maxZ = shell.depthM / 2 - 0.2;
+    const wallMargin = Math.max(0.2, this.exteriorWallThickM() + 0.06);
+    const maxX = Math.max(0.2, shell.widthM / 2 - wallMargin);
+    const maxZ = Math.max(0.2, shell.depthM / 2 - wallMargin);
 
     const isInsideLoftGroup = (obj: THREE.Object3D) => {
       let cur: THREE.Object3D | null = obj;

@@ -701,6 +701,7 @@ onMounted(() => {
       widthMm: store.dimensions.width,
       depthMm: store.dimensions.depth,
       heightMm: store.dimensions.height,
+      wallThicknessMm: store.wallThicknessMm,
       roofType: store.activeRoof as RoofId,
       roofCovering: store.roofCovering,
       hasLoft: store.hasLoft,
@@ -1092,14 +1093,15 @@ watch(
   }
 );
 
-// Watch dimensions
+// Watch dimensions & wall thickness
 watch(
-  () => store.dimensions,
-  (dims) => {
+  [() => store.dimensions, () => store.wallThicknessMm] as const,
+  ([dims, wallThicknessMm]) => {
     engine?.updateConfig({
       widthMm: dims.width,
       depthMm: dims.depth,
-      heightMm: dims.height
+      heightMm: dims.height,
+      wallThicknessMm
     });
   },
   { deep: true }

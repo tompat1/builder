@@ -732,6 +732,23 @@ function parseColorCombos(raw: unknown): ColorCombo[] {
   return out;
 }
 
+export const DEFAULT_WALL_THICKNESS_MM = 180;
+export type WallThicknessMm = 180 | 250 | 300;
+
+export const WALL_THICKNESS_OPTIONS: ReadonlyArray<{
+  mm: WallThicknessMm;
+  labelKey: 'category.wallThickness180' | 'category.wallThickness250' | 'category.wallThickness300';
+}> = [
+  { mm: 180, labelKey: 'category.wallThickness180' },
+  { mm: 250, labelKey: 'category.wallThickness250' },
+  { mm: 300, labelKey: 'category.wallThickness300' }
+];
+
+export function acceptWallThicknessMm(value: unknown): WallThicknessMm {
+  if (value === 250 || value === 300 || value === 180) return value;
+  return DEFAULT_WALL_THICKNESS_MM;
+}
+
 export const useConfigStore = defineStore('config', () => {
   const displayPrefs = loadDisplayPrefs();
   const viewMode = ref<ViewMode>('utsida');
@@ -802,6 +819,7 @@ export const useConfigStore = defineStore('config', () => {
   const buildingWidth = ref(startingSize.width);
   const buildingDepth = ref(startingSize.depth);
   const buildingHeight = ref(startingSize.height);
+  const wallThicknessMm = ref<WallThicknessMm>(DEFAULT_WALL_THICKNESS_MM);
   const concreteWidth = ref(CONCRETE_PLAN_MM);
   const concreteDepth = ref(CONCRETE_PLAN_MM);
   const concreteHeight = ref(CONCRETE_DEFAULT_HEIGHT_MM);
@@ -1017,6 +1035,7 @@ export const useConfigStore = defineStore('config', () => {
       buildingWidth: buildingWidth.value,
       buildingDepth: buildingDepth.value,
       buildingHeight: buildingHeight.value,
+      wallThicknessMm: wallThicknessMm.value,
       concreteWidth: concreteWidth.value,
       concreteDepth: concreteDepth.value,
       concreteHeight: concreteHeight.value,
@@ -1105,6 +1124,7 @@ export const useConfigStore = defineStore('config', () => {
       buildingWidth.value = clampMeasure('width', data.buildingWidth ?? preset.width);
       buildingDepth.value = clampMeasure('depth', data.buildingDepth ?? preset.depth);
       buildingHeight.value = clampMeasure('height', data.buildingHeight ?? preset.height);
+      wallThicknessMm.value = acceptWallThicknessMm(data.wallThicknessMm);
       const loadedConcrete = clampConcretePlan('width', {
         width: Number.isFinite(data.concreteWidth) ? data.concreteWidth : CONCRETE_PLAN_MM,
         depth: Number.isFinite(data.concreteDepth) ? data.concreteDepth : CONCRETE_PLAN_MM,
@@ -1341,6 +1361,24 @@ export const useConfigStore = defineStore('config', () => {
       areaSqMeters: floorAreaSqMeters(width, depth)
     };
   });
+
+  const innerDimensions = computed(() => {
+    const wall = wallThicknessMm.value;
+    const width = Math.max(400, buildingWidth.value - wall * 2);
+    const depth = Math.max(400, buildingDepth.value - wall * 2);
+    return {
+      width,
+      depth,
+      areaSqMeters: floorAreaSqMeters(width, depth)
+    };
+  });
+
+  const setWallThickness = (mm: WallThicknessMm) => {
+    const next = acceptWallThicknessMm(mm);
+    if (wallThicknessMm.value === next) return;
+    wallThicknessMm.value = next;
+    saveSnapshot();
+  };
 
   const roofPitchAngle = computed(() => {
     if (isStuganV4(selectedSizeId.value) && activeRoof.value === 'pulpettak') {
@@ -3377,6 +3415,9 @@ export const useConfigStore = defineStore('config', () => {
     currentSize,
     currentMaterial,
     dimensions,
+    wallThicknessMm,
+    innerDimensions,
+    setWallThickness,
     roofPitchAngle,
     eaveHeight,
     rearHeight,

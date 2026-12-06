@@ -337,3 +337,15 @@ test('local RAG retrieval and answering covers all BOM questions including terra
   assert.match(svTerraceSauna.answer, /bastupanel/i);
   assert.match(svTerraceSauna.answer, /lavvirke/i);
 });
+
+test('wallThicknessMm defaults to 180mm and updates inner dimensions and wall insulation volume when changed', () => {
+  const m180 = computeHouseRagMetrics(baseSnapshot({ widthMm: 6000, depthMm: 6600 }));
+  const m250 = computeHouseRagMetrics(baseSnapshot({ widthMm: 6000, depthMm: 6600, wallThicknessMm: 250 }));
+  const m300 = computeHouseRagMetrics(baseSnapshot({ widthMm: 6000, depthMm: 6600, wallThicknessMm: 300 }));
+
+  assert.equal(m180.interiorGroundSqM, 35.2);
+  assert.equal(m250.interiorGroundSqM, 33.6);
+  assert.equal(m300.interiorGroundSqM, 32.4);
+  assert.ok(m300.bom.insulation.wallInsulationVolumeM3 > m250.bom.insulation.wallInsulationVolumeM3);
+  assert.ok(m250.bom.insulation.wallInsulationVolumeM3 > m180.bom.insulation.wallInsulationVolumeM3);
+});

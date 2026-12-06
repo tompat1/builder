@@ -81,9 +81,10 @@ function loftDeckBounds(
   loftAreaSqMeters: number,
   placement: 'fram' | 'bak' | 'vanster' | 'hoger',
   isTwoLofts: boolean,
-  isConcrete: boolean
+  isConcrete: boolean,
+  wallThickM = 0.18
 ) {
-  const wt = 0.18;
+  const wt = wallThickM;
   const hx = Math.max(widthM / 2 - wt, 0.5);
   const hz = Math.max(depthM / 2 - wt, 0.5);
   const endOn = !isTwoLofts && (placement === 'fram' || placement === 'bak');
@@ -154,6 +155,7 @@ export interface HouseRagSnapshot {
   widthMm: number;
   depthMm: number;
   heightMm: number;
+  wallThicknessMm?: number;
   roofType: RoofId | string;
   roofName: string;
   roofCovering: string;
@@ -454,9 +456,13 @@ export function computeHouseRagMetrics(snapshot: HouseRagSnapshot): HouseRagMetr
   const widthM = snapshot.widthMm / 1000;
   const depthM = snapshot.depthMm / 1000;
   const heightM = snapshot.heightMm / 1000;
+  const wallThickM = Math.max(
+    0.12,
+    Math.min(0.45, (snapshot.wallThicknessMm ?? EXTERIOR_WALL_THICK_M * 1000) / 1000)
+  );
   const footprintSqM = round1(widthM * depthM);
-  const interiorW = Math.max(0.5, widthM - EXTERIOR_WALL_THICK_M * 2);
-  const interiorD = Math.max(0.5, depthM - EXTERIOR_WALL_THICK_M * 2);
+  const interiorW = Math.max(0.5, widthM - wallThickM * 2);
+  const interiorD = Math.max(0.5, depthM - wallThickM * 2);
   const interiorGroundSqM = round1(interiorW * interiorD);
 
   const roofType = snapshot.roofType || 'pulpettak';
@@ -571,7 +577,8 @@ export function computeHouseRagMetrics(snapshot: HouseRagSnapshot): HouseRagMetr
       snapshot.loftAreaSqMeters,
       snapshot.loftPlacement,
       isTwoLofts,
-      isConcreteFull
+      isConcreteFull,
+      wallThickM
     );
 
     const loftXs = [bounds.minX, (bounds.minX + bounds.maxX) / 2, bounds.maxX];
@@ -732,7 +739,8 @@ export function computeHouseRagMetrics(snapshot: HouseRagSnapshot): HouseRagMetr
 
   // Mineral wool insulation & barriers
   const wallInsulationSqM = round1(netFacadeSqM * 1.08);
-  const wallInsulationVolumeM3 = round1(wallInsulationSqM * 0.19);
+  const wallInsulationThickM = Math.max(0.145, wallThickM - 0.035);
+  const wallInsulationVolumeM3 = round1(wallInsulationSqM * wallInsulationThickM);
   const roofInsulationSqM = round1((footprintSqM / cosPitch) * 1.08);
   const roofInsulationVolumeM3 = round1(roofInsulationSqM * 0.22);
   const floorWoolSqM = round1((interiorGroundSqM + loftAreaSqM) * 1.08);
