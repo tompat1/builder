@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  MAX_TERRACE_ROOF_DEPTH_M,
+  MIN_TERRACE_ROOF_HEADROOM_M,
   TERRACE_DEPTHS,
   acceptTerraces,
   saunaFacing,
@@ -8,6 +10,7 @@ import {
   terraceAdditionLayout,
   terraceBoardLayout,
   terracePrice,
+  terraceRoofSpec,
   terracesFromLegacy
 } from '../src/outside/terrace.ts';
 
@@ -459,4 +462,21 @@ test('custom terrace depths calculate accurate proportional pricing and flush bo
     assert.ok(Math.abs(firstEdge) < 1e-10);
     assert.ok(Math.abs(lastEdge - customD) < 1e-10);
   }
+});
+
+test('terraceRoofSpec clamps deep sun decks to standard max 3.6 m rafter span and preserves >= 2.10 m headroom', () => {
+  const deep = terraceRoofSpec(5.5, 2.35, 0.27);
+  assert.equal(deep.depth, MAX_TERRACE_ROOF_DEPTH_M);
+  assert.equal(deep.rafterHeight, 0.17);
+  assert.equal(deep.postWidth, 0.115);
+  const clearHeadroom = deep.outerY - deep.beamHeight * 0.65 - 0.27;
+  assert.ok(
+    clearHeadroom >= MIN_TERRACE_ROOF_HEADROOM_M - 1e-4,
+    `Expected >= ${MIN_TERRACE_ROOF_HEADROOM_M} m headroom, got ${clearHeadroom}`
+  );
+
+  const compact = terraceRoofSpec(2.0, 2.35, 0.27);
+  assert.equal(compact.depth, 2.0);
+  assert.equal(compact.rafterHeight, 0.145);
+  assert.equal(compact.postWidth, 0.095);
 });

@@ -10,6 +10,63 @@ export type StandardTerraceDepth = (typeof TERRACE_DEPTHS)[number];
 export const MIN_TERRACE_DEPTH = 0.8;
 export const MAX_TERRACE_DEPTH = 6.0;
 
+/**
+ * Swedish structural timber standard for an open terrace roof (altantak):
+ * max unsupported C24 rafter span is 3.6 m (45×170 mm @ cc 600 mm),
+ * with minimum 2.10 m clear headroom under the outer carrier beam (BBR).
+ */
+export const MAX_TERRACE_ROOF_DEPTH_M = 3.6;
+export const MIN_TERRACE_ROOF_HEADROOM_M = 2.1;
+export const TERRACE_ROOF_PITCH_DEG = 5;
+
+export interface TerraceRoofSpec {
+  depth: number;
+  pitchRad: number;
+  wallY: number;
+  outerY: number;
+  rafterHeight: number;
+  beamWidth: number;
+  beamHeight: number;
+  postWidth: number;
+}
+
+/**
+ * Clamp terrace roof depth and size structural members (rafters, carrier beam,
+ * posts) per Swedish timber building standards (Svenskt Trä / BBR).
+ * Deeper sun decks (> 3.6 m) keep the roof over the inner covered zone and leave
+ * the outer deck open.
+ */
+export function terraceRoofSpec(
+  deckDepth: number,
+  doorHeadY: number,
+  deckTopY: number
+): TerraceRoofSpec {
+  const pitchRad = (TERRACE_ROOF_PITCH_DEG * Math.PI) / 180;
+  const sinPitch = Math.sin(pitchRad);
+  const clampedRaw = Math.min(Math.max(MIN_TERRACE_DEPTH, deckDepth), MAX_TERRACE_ROOF_DEPTH_M);
+  const heavySpan = clampedRaw > 2.4;
+  const rafterHeight = heavySpan ? 0.17 : 0.145;
+  const beamHeight = heavySpan ? 0.17 : 0.145;
+  const beamWidth = 0.09;
+  const postWidth = heavySpan ? 0.115 : 0.095;
+
+  // Anchor wall plate above the door head with enough height to keep >= 2.10 m clear headroom at the eave
+  const wallY = Math.max(doorHeadY + 0.32, deckTopY + MIN_TERRACE_ROOF_HEADROOM_M + beamHeight * 0.65 + sinPitch * clampedRaw);
+  const drop = sinPitch * clampedRaw;
+  const outerY = wallY - drop;
+
+  return {
+    depth: Math.round(clampedRaw * 100) / 100,
+    pitchRad,
+    wallY,
+    outerY,
+    rafterHeight,
+    beamWidth,
+    beamHeight,
+    postWidth
+  };
+}
+
 /** Terrace depth in metres (standard preset or custom within [0.8, 6.0]). */
 export type TerraceDepth = number;
 

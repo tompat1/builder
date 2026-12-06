@@ -18,6 +18,7 @@ import {
   normalizeBuildingRoof,
   terraceAdditionLayout,
   terraceBoardLayout,
+  terraceRoofSpec,
   type HouseTerrace,
   type TerraceSide
 } from '../outside/terrace';
@@ -4763,7 +4764,7 @@ export class HouseScene {
     this.wallsGroup.add(group);
   }
 
-  /** Rafters, a wall plate, and separate roof boards, so the timber reads up close. */
+  /** Rafters, a wall plate, and separate roof boards, sized per Swedish timber standards (max 3.6 m span). */
   private addTerraceRoof(
     group: THREE.Group,
     door: OutsideAnchor,
@@ -4771,24 +4772,22 @@ export class HouseScene {
     roofMat: THREE.Material,
     along: number,
     width: number,
-    depth: number,
+    deckDepth: number,
     deckTop: number,
     outward: number
   ) {
-    const pitch = (6 * Math.PI) / 180;
-    const wallY = door.head + 0.28;
-    const drop = Math.sin(pitch) * depth;
-    const outerY = wallY - drop;
+    const spec = terraceRoofSpec(deckDepth, door.head, deckTop);
+    const depth = spec.depth;
+    const pitch = spec.pitchRad;
+    const wallY = spec.wallY;
+    const outerY = spec.outerY;
     const midY = (wallY + outerY) / 2;
     const midZ = outward * (depth / 2 + 0.04);
-    const axisY = -Math.sin(pitch) * outward;
-    const axisZ = Math.cos(pitch) * outward;
     const upY = Math.cos(pitch);
     const upZ = Math.sin(pitch) * outward;
     const roofW = width + 0.08;
-    const span = depth - 0.06;
 
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(roofW, 0.095, 0.07), timber);
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(roofW, spec.rafterHeight, 0.07), timber);
     plate.position.set(along, wallY - 0.02, outward * 0.06);
     plate.castShadow = true;
     group.add(plate);
@@ -4799,7 +4798,7 @@ export class HouseScene {
       const x = rafterCount === 1
         ? 0
         : -width / 2 + 0.06 + (i * (width - 0.12)) / (rafterCount - 1);
-      const rafter = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.145, rafterLen), timber);
+      const rafter = new THREE.Mesh(new THREE.BoxGeometry(0.045, spec.rafterHeight, rafterLen), timber);
       rafter.position.set(along + x, midY, midZ);
       rafter.rotation.x = outward * pitch;
       rafter.castShadow = true;
@@ -4810,6 +4809,7 @@ export class HouseScene {
     const slopeTotal = (depth + 0.06) / Math.cos(pitch);
     const boardCount = Math.max(6, Math.round(slopeTotal / 0.13));
     const boardStep = slopeTotal / boardCount;
+    const boardLift = spec.rafterHeight / 2 + 0.014;
     for (let i = 0; i < boardCount; i++) {
       const distAlong = boardStep * (i + 0.5);
       const board = new THREE.Mesh(
@@ -4818,8 +4818,8 @@ export class HouseScene {
       );
       board.position.set(
         along,
-        wallY + upY * 0.086 - Math.sin(pitch) * distAlong,
-        outward * (Math.cos(pitch) * distAlong) + upZ * 0.086
+        wallY + upY * boardLift - Math.sin(pitch) * distAlong,
+        outward * (Math.cos(pitch) * distAlong) + upZ * boardLift
       );
       board.rotation.x = outward * pitch;
       board.castShadow = true;
@@ -4837,27 +4837,31 @@ export class HouseScene {
       new THREE.BoxGeometry(roofW + 0.02, 0.12, 0.22),
       flashingMat
     );
-    flashing.position.set(along, wallY + 0.04, outward * 0.09);
+    flashing.position.set(along, wallY + spec.rafterHeight * 0.4, outward * 0.09);
     flashing.rotation.x = outward * pitch;
     flashing.castShadow = true;
     group.add(flashing);
 
     const outerZ = outward * (depth - 0.02);
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.4, width - 0.16), 0.095, 0.095), timber);
-    beam.position.set(along, outerY - 0.04, outerZ);
+    const beam = new THREE.Mesh(
+      new THREE.BoxGeometry(Math.max(0.4, width - 0.16), spec.beamHeight, spec.beamWidth),
+      timber
+    );
+    beam.position.set(along, outerY - spec.beamHeight * 0.55, outerZ);
     beam.castShadow = true;
     group.add(beam);
 
-    const fascia = new THREE.Mesh(new THREE.BoxGeometry(roofW + 0.02, 0.14, 0.022), timber);
+    const fascia = new THREE.Mesh(new THREE.BoxGeometry(roofW + 0.02, spec.rafterHeight + 0.02, 0.022), timber);
     fascia.position.set(along, outerY + 0.02, outward * (depth + 0.06));
     fascia.castShadow = true;
     group.add(fascia);
 
-    const postH = Math.max(1.2, outerY - 0.06 - deckTop);
+    const postTopY = outerY - spec.beamHeight;
+    const postH = Math.max(1.2, postTopY - deckTop);
     const postCount = Math.max(2, Math.ceil(width / 2.4) + 1);
     for (let i = 0; i < postCount; i++) {
       const x = -width / 2 + 0.1 + (i * (width - 0.2)) / (postCount - 1);
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.09, postH, 0.09), timber);
+      const post = new THREE.Mesh(new THREE.BoxGeometry(spec.postWidth, postH, spec.postWidth), timber);
       post.position.set(along + x, deckTop + postH / 2, outerZ);
       post.castShadow = true;
       group.add(post);

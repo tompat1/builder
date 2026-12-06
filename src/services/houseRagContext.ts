@@ -762,7 +762,7 @@ export function computeHouseRagMetrics(snapshot: HouseRagSnapshot): HouseRagMetr
     const joists = Math.ceil(run / 0.6) + 1;
     terraceJoistCount += joists;
     terraceJoistLmRaw += (joists * deck.depth + run * 2) * 1.1;
-    if (deck.roof) terraceRoofSqMRaw += area * 1.1;
+    if (deck.roof) terraceRoofSqMRaw += run * Math.min(deck.depth, 3.6) * 1.1;
 
     if (deck.building === 'sauna') {
       hasSauna = true;
