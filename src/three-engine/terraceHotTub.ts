@@ -65,14 +65,12 @@ export function addTerraceHotTub(group: THREE.Group, options: TerraceHotTubOptio
   });
   const steel = new THREE.MeshStandardMaterial({ color: '#aeb3b2', roughness: 0.28, metalness: 0.9 });
   const stoveMetal = new THREE.MeshStandardMaterial({ color: '#20262a', roughness: 0.3, metalness: 0.82 });
-  const water = new THREE.MeshPhysicalMaterial({
+  const water = new THREE.MeshStandardMaterial({
     color: '#244f55',
-    roughness: 0.12,
-    metalness: 0.02,
+    roughness: 0.1,
+    metalness: 0.12,
     transparent: true,
-    opacity: 0.76,
-    clearcoat: 0.9,
-    clearcoatRoughness: 0.08
+    opacity: 0.78
   });
 
   const staveCount = 36;
@@ -81,7 +79,8 @@ export function addTerraceHotTub(group: THREE.Group, options: TerraceHotTubOptio
   const staveGeometry = new THREE.BoxGeometry(staveWidth, height, staveDepth);
   for (let index = 0; index < staveCount; index += 1) {
     const angle = (index / staveCount) * Math.PI * 2;
-    const stave = shadow(new THREE.Mesh(staveGeometry, woods[index % woods.length]));
+    const stave = new THREE.Mesh(staveGeometry, woods[index % woods.length]);
+    stave.receiveShadow = true;
     stave.position.set(
       Math.cos(angle) * (radius - staveDepth / 2),
       height / 2,

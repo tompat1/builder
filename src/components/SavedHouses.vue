@@ -503,6 +503,22 @@ function attachThumb(id: string) {
   showThumb(id, thumb);
 }
 
+/**
+ * Capture the thumbnail only AFTER Vue flushes store watchers and Three.js
+ * rebuilds and renders the newly opened house, preventing previous-house mix-ups.
+ */
+function scheduleAttachThumb(id: string) {
+  if (!id) return;
+  nextTick(() => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (activeId.value !== id) return;
+        attachThumb(id);
+      });
+    });
+  });
+}
+
 async function refreshTrelloLinks(list: SavedHouse[]) {
   if (!session.user) {
     trelloBoards.value = {};
@@ -990,7 +1006,7 @@ async function openHouse(id: string) {
     store.importHouse(config);
     writeLocalHouse(config);
     draft = JSON.stringify(store.exportHouse());
-    attachThumb(id);
+    scheduleAttachThumb(id);
     notice.value = t('header.houseSwitched', { name: targetName });
     showToast(t('header.houseSwitched', { name: targetName }), 'info');
     return true;

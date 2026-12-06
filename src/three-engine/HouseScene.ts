@@ -931,7 +931,10 @@ export class HouseScene {
     for (const light of this.fixtureLights) {
       const base = typeof light.userData.baseIntensity === 'number' ? light.userData.baseIntensity : 0.6;
       const id = typeof light.userData.fixtureId === 'string' ? light.userData.fixtureId : undefined;
-      light.intensity = fixtureLightIntensity(base, this.nightGain, this.fixturePowerGain(id));
+      const intensity = fixtureLightIntensity(base, this.nightGain, this.fixturePowerGain(id));
+      light.intensity = intensity;
+      // Exclude unlit daytime PointLights from Three.js PBR fragment shaders (massive desktop GPU speedup)
+      light.visible = intensity > 0.005;
     }
     for (const glow of this.fixtureGlows) {
       const mat = glow.mesh.material;
@@ -5396,13 +5399,15 @@ export class HouseScene {
       powerKind: FixturePowerKind = 'single'
     ) => {
       const step = ensureStep(fixtureId, powerKind);
+      const initialIntensity = fixtureLightIntensity(base, this.nightGain, fixturePowerSpec(step, powerKind).gain);
       const light = new THREE.PointLight(
         0xffe8b8,
-        fixtureLightIntensity(base, this.nightGain, fixturePowerSpec(step, powerKind).gain),
+        initialIntensity,
         // Keep the wash local so openings do not flood the floor plate.
         Math.min(distance, 4.2),
         2.2
       );
+      light.visible = initialIntensity > 0.005;
       light.position.set(x, y, z);
       light.userData.baseIntensity = base;
       light.userData.fixtureId = fixtureId;
@@ -5777,7 +5782,10 @@ export class HouseScene {
           group.add(lens);
           markPickable(lens, fixtureId);
           addGlow(lens, 0.7, fixtureId);
-          addFixtureLight(x, y + 0.08, z, 0.35, fixtureId, 3.5);
+          // Emissive lens glows on every deck LED; pool hardware PointLights (1 per 4 LEDs) to keep night FPS high
+          if (deckSeq % 4 === 1) {
+            addFixtureLight(x, y + 0.08, z, 0.45, fixtureId, 4.2);
+          }
           rememberFixture(x, y, z);
         }
 

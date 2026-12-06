@@ -69,6 +69,7 @@ test('HouseScene wires Phase 1 performance optimizations (GPU disposal, render-o
   assert.match(sceneSrc, /batchBoxMeshesInGroup\(this\.trussesGroup\)/);
   assert.match(sceneSrc, /batchBoxMeshesInGroup\(this\.wallsGroup\)/);
   assert.match(sceneSrc, /buildDimensionLinesMesh\(/);
+  assert.match(sceneSrc, /light\.visible = intensity > 0\.005/);
 });
 
 test('batchBoxMeshesInGroup collapses repeated untextured box meshes into InstancedMesh while skipping textured or slot meshes', () => {
