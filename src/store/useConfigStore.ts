@@ -744,6 +744,8 @@ export const useConfigStore = defineStore('config', () => {
   const generateElectricalSignal = ref(0);
   const hasUtilityCore = ref(false);
   const clearUtilityCoreSignal = ref(0);
+  const doorWalkthroughSignal = ref(0);
+  const doorWalkthroughActive = ref(false);
   const interiorFocusSignal = ref(0);
   const selectedCategory = ref<CategoryKey>('size');
   const categoryRequest = ref(0);
@@ -1582,6 +1584,20 @@ export const useConfigStore = defineStore('config', () => {
     if (interactionMode.value === 'place_utility') {
       interactionMode.value = 'default';
     }
+  }
+
+  const setDoorWalkthroughActive = (active: boolean) => {
+    doorWalkthroughActive.value = active;
+  }
+
+  const triggerDoorWalkthrough = () => {
+    if (framingWalkthrough.value) {
+      framingWalkthrough.value = false;
+    }
+    if (viewMode.value !== 'utsida') {
+      viewMode.value = 'utsida';
+    }
+    doorWalkthroughSignal.value++;
   }
 
   let viewModeBeforeLoft: ViewMode | null = null;
@@ -3287,6 +3303,8 @@ export const useConfigStore = defineStore('config', () => {
     generateElectricalSignal,
     hasUtilityCore,
     clearUtilityCoreSignal,
+    doorWalkthroughSignal,
+    doorWalkthroughActive,
     interiorFocusSignal,
     selectedCategory,
     categoryRequest,
@@ -3404,6 +3422,8 @@ export const useConfigStore = defineStore('config', () => {
     triggerGenerateElectrical,
     setHasUtilityCore,
     triggerClearUtilityCore,
+    setDoorWalkthroughActive,
+    triggerDoorWalkthrough,
     selectCategory,
     selectSize,
     setBuildingMeasure,

@@ -13,6 +13,23 @@
     <div class="flex items-center gap-1">
       <button
         type="button"
+        id="btn-walkthrough-mobile"
+        class="grid h-11 w-11 place-items-center rounded-xl font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF5A00]"
+        :class="store.doorWalkthroughActive ? 'bg-[#FF5A00] text-graphite shadow-sm' : 'text-[#173D35] hover:bg-[#F5F3EC]'"
+        :aria-label="t('header.walkthrough')"
+        :title="t('header.walkthrough')"
+        @click="store.triggerDoorWalkthrough()"
+      >
+        <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M13 4h3a2 2 0 0 1 2 2v14" />
+          <path d="M2 20h3" />
+          <path d="M13 20h9" />
+          <path d="M10 12v.01" />
+          <path d="M13 4.562v16.157a1 1 0 0 1-1.242.97L5 20V5.562a2 2 0 0 1 1.515-1.94l4-1A2 2 0 0 1 13 4.561Z" />
+        </svg>
+      </button>
+      <button
+        type="button"
         id="btn-stomme-mobile"
         class="grid h-11 w-11 place-items-center rounded-xl font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF5A00]"
         :class="store.framingWalkthrough ? 'bg-[#FF5A00] text-graphite shadow-sm' : 'text-[#173D35] hover:bg-[#F5F3EC]'"
@@ -199,6 +216,29 @@
         ]"
       >
         <span><Cms k="header.inside" /></span>
+      </button>
+
+      <button
+        type="button"
+        role="tab"
+        id="toggle-walkthrough"
+        :aria-selected="store.doorWalkthroughActive"
+        @click="store.triggerDoorWalkthrough()"
+        :class="[
+          'flex items-center gap-1.5 px-2.5 min-[1180px]:px-4 py-1 text-xs min-[1180px]:text-sm font-semibold rounded-lg transition-all duration-200 min-h-[30px] min-[1180px]:min-h-[34px]',
+          store.doorWalkthroughActive
+            ? 'bg-[#FF5A00] text-graphite shadow-sm'
+            : 'text-ivory hover:text-white'
+        ]"
+      >
+        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M13 4h3a2 2 0 0 1 2 2v14" />
+          <path d="M2 20h3" />
+          <path d="M13 20h9" />
+          <path d="M10 12v.01" />
+          <path d="M13 4.562v16.157a1 1 0 0 1-1.242.97L5 20V5.562a2 2 0 0 1 1.515-1.94l4-1A2 2 0 0 1 13 4.561Z" />
+        </svg>
+        <span><Cms k="header.walkthrough" fallback="Rundtur" /></span>
       </button>
 
       <button

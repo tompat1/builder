@@ -714,6 +714,7 @@ onMounted(() => {
       const prevEntered = walkthroughState.value.enteredInterior;
       const prevActive = walkthroughState.value.active;
       walkthroughState.value = state;
+      store.setDoorWalkthroughActive(state.active);
 
       // Once entering the house, switch automatically to fullscreen
       if (state.active && state.enteredInterior && !prevEntered) {
@@ -979,6 +980,14 @@ watch(
   () => store.clearUtilityCoreSignal,
   () => {
     engine?.removeUtilityCore();
+  }
+);
+
+watch(
+  () => store.doorWalkthroughSignal,
+  () => {
+    store.deselectSlot();
+    engine?.startDoorWalkthrough();
   }
 );
 
