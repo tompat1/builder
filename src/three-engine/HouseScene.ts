@@ -149,6 +149,12 @@ import {
   computeViewportPanScalars
 } from './viewportCenter';
 import {
+  buildWalkthroughStages,
+  type WalkthroughRoomInfo,
+  type WalkthroughStage,
+  type WalkthroughState
+} from './walkthroughTour';
+import {
   applyCladdingRepeat,
   createCornerBoardBumpMap,
   createCornerBoardTexture,
@@ -480,6 +486,7 @@ export class HouseScene {
   public onRoomResize?: (id: string, w: number, d: number, x: number, y: number, z: number) => void;
   public onRoomSelect?: (id: string) => void;
   public onUtilityCoreChange?: (present: boolean) => void;
+  public onWalkthroughState?: (state: WalkthroughState) => void;
   private selectedRoomId: string | null = null;
   public onInteractionComplete?: () => void;
   private draggingSlot: {
@@ -525,6 +532,35 @@ export class HouseScene {
   private slotBoundsBox = new THREE.Box3();
   private slotCenterVec = new THREE.Vector3();
   private lastSlotScreenPos: { x: number; y: number; visible: boolean; slotId: string } | null = null;
+  private doorRigs = new Map<string, {
+    kind: 'hinged' | 'sliding';
+    pivot: THREE.Object3D;
+    closedValue: number;
+    openValue: number;
+    doorWidth: number;
+    doorHeight: number;
+    localCenter: THREE.Vector3;
+    parent: THREE.Object3D;
+  }>();
+  private walkthrough: {
+    active: boolean;
+    paused: boolean;
+    completed: boolean;
+    slotId: string;
+    stages: WalkthroughStage[];
+    stageIndex: number;
+    stageStarted: number;
+    pausedAt: number;
+    fromPos: THREE.Vector3;
+    fromTarget: THREE.Vector3;
+    fromDoorOpen: number;
+    currentDoorOpen: number;
+    savedPos: THREE.Vector3;
+    savedTarget: THREE.Vector3;
+    savedMinDistance: number;
+    savedNear: number;
+    savedShowDimensions: boolean;
+  } | null = null;
 
   public requestRender() {
     this.needsRender = true;
@@ -2086,6 +2122,7 @@ export class HouseScene {
   public rebuildScene() {
     this.framingPickCandidates = null;
     this.lastSlotScreenPos = null;
+    this.doorRigs.clear();
     this.updateFramingHoverBox(null);
     this.onFramingItemHover?.(null);
     // Dispose and clear groups to avoid leaking GPU geometries, materials, and uncached textures
@@ -6883,6 +6920,10 @@ export class HouseScene {
       const ox = opening.x ?? 0;
       const leafZ = 0.02;
       const leafD = 0.045;
+      const hingeX = ox - doorW / 2;
+      const doorPivot = new THREE.Group();
+      doorPivot.position.set(hingeX, 0, leafZ);
+      parent.add(doorPivot);
       const frameThick = 0.055;
       const glassW = Math.max(0.2, doorW - frameThick * 2);
       const glassH = Math.max(0.4, doorH - frameThick * 2);
@@ -6902,9 +6943,9 @@ export class HouseScene {
       for (const part of frameParts) {
         if (part.w <= 0.01 || part.h <= 0.01) continue;
         const frameMesh = new THREE.Mesh(new THREE.BoxGeometry(part.w, part.h, leafD), woodMat);
-        frameMesh.position.set(part.x, part.y, leafZ);
+        frameMesh.position.set(part.x - hingeX, part.y, 0);
         frameMesh.castShadow = true;
-        parent.add(frameMesh);
+        doorPivot.add(frameMesh);
         this.markSelectable(frameMesh, userData);
       }
 
@@ -6918,26 +6959,38 @@ export class HouseScene {
         depthWrite: false
       });
       const glass = new THREE.Mesh(new THREE.PlaneGeometry(glassW, glassH), glassMat);
-      glass.position.set(ox, doorY, leafZ + leafD / 2 + 0.004);
+      glass.position.set(ox - hingeX, doorY, leafD / 2 + 0.004);
       glass.renderOrder = 2;
-      parent.add(glass);
+      doorPivot.add(glass);
       this.markSelectable(glass, userData);
 
       const handleH = Math.min(0.46, doorH * 0.24);
       const handleGeo = new THREE.CylinderGeometry(0.014, 0.014, handleH, 12);
       const handleMat = new THREE.MeshStandardMaterial({ color: '#af7e4f', roughness: 0.55, metalness: 0.02 });
       const handle = new THREE.Mesh(handleGeo, handleMat);
-      handle.position.set(ox + doorW / 2 - 0.10, doorY, leafZ + leafD / 2 + 0.032);
-      parent.add(handle);
+      handle.position.set(doorW - 0.10, doorY, leafD / 2 + 0.032);
+      doorPivot.add(handle);
       this.markSelectable(handle, userData);
 
       for (const dy of [-handleH * 0.36, handleH * 0.36]) {
         const standGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.026, 8);
         const stand = new THREE.Mesh(standGeo, handleMat);
         stand.rotation.x = Math.PI / 2;
-        stand.position.set(ox + doorW / 2 - 0.10, doorY + dy, leafZ + leafD / 2 + 0.016);
-        parent.add(stand);
+        stand.position.set(doorW - 0.10, doorY + dy, leafD / 2 + 0.016);
+        doorPivot.add(stand);
         this.markSelectable(stand, userData);
+      }
+      if (typeof userData.slotId === 'string') {
+        this.doorRigs.set(userData.slotId, {
+          kind: 'hinged',
+          pivot: doorPivot,
+          closedValue: 0,
+          openValue: -Math.PI * 0.56,
+          doorWidth: doorW,
+          doorHeight: doorH,
+          localCenter: new THREE.Vector3(ox, doorY, leafZ),
+          parent
+        });
       }
       return;
     }
@@ -6950,6 +7003,10 @@ export class HouseScene {
     const liteY = doorY + doorH * 0.08;
     const leafMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.35 });
     const ox = opening.x ?? 0;
+    const hingeX = ox - doorW / 2;
+    const doorPivot = new THREE.Group();
+    doorPivot.position.set(hingeX, 0, leafZ);
+    parent.add(doorPivot);
     const leafParts: { x: number; y: number; w: number; h: number }[] = [
       { x: ox, y: (liteY + liteH / 2 + doorY + doorH / 2) / 2, w: doorW, h: doorY + doorH / 2 - (liteY + liteH / 2) },
       { x: ox, y: (doorY - doorH / 2 + liteY - liteH / 2) / 2, w: doorW, h: liteY - liteH / 2 - (doorY - doorH / 2) },
@@ -6959,9 +7016,9 @@ export class HouseScene {
     for (const part of leafParts) {
       if (part.w <= 0.01 || part.h <= 0.01) continue;
       const leaf = new THREE.Mesh(new THREE.BoxGeometry(part.w, part.h, leafD), leafMat);
-      leaf.position.set(part.x, part.y, leafZ);
+      leaf.position.set(part.x - hingeX, part.y, 0);
       leaf.castShadow = true;
-      parent.add(leaf);
+      doorPivot.add(leaf);
       this.markSelectable(leaf, userData);
     }
 
@@ -6977,9 +7034,9 @@ export class HouseScene {
         depthWrite: false
       })
     );
-    glass.position.set(ox, liteY, leafZ + leafD / 2 + 0.004);
+    glass.position.set(ox - hingeX, liteY, leafD / 2 + 0.004);
     glass.renderOrder = 2;
-    parent.add(glass);
+    doorPivot.add(glass);
     this.markSelectable(glass, userData);
 
     // Handle
@@ -6987,9 +7044,22 @@ export class HouseScene {
     const handleMat = new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.8, roughness: 0.2 });
     const handle = new THREE.Mesh(handleGeo, handleMat);
     handle.rotation.z = Math.PI / 2;
-    handle.position.set(ox + doorW / 2 - 0.12, doorY, leafZ + leafD / 2 + 0.02);
-    parent.add(handle);
+    handle.position.set(doorW - 0.12, doorY, leafD / 2 + 0.02);
+    doorPivot.add(handle);
     this.markSelectable(handle, userData);
+
+    if (typeof userData.slotId === 'string') {
+      this.doorRigs.set(userData.slotId, {
+        kind: 'hinged',
+        pivot: doorPivot,
+        closedValue: 0,
+        openValue: -Math.PI * 0.56,
+        doorWidth: doorW,
+        doorHeight: doorH,
+        localCenter: new THREE.Vector3(ox, doorY, leafZ),
+        parent
+      });
+    }
   }
 
   /** Fully glazed aluminium slider. Two panes, or three with the centre sash in front. */
@@ -7036,25 +7106,35 @@ export class HouseScene {
     const rail = 0.042;
     const sashD = 0.02;
 
-    const addSash = (centerX: number, z: number, width: number) => {
+    const addSash = (centerX: number, z: number, width: number, targetGroup: THREE.Group = parent) => {
       const top = innerY + innerH / 2;
       const bottom = innerY - innerH / 2;
-      place(stile, innerH, sashD, centerX - width / 2 + stile / 2, innerY, z, aluminium);
-      place(stile, innerH, sashD, centerX + width / 2 - stile / 2, innerY, z, aluminium);
-      place(width, rail, sashD, centerX, top - rail / 2, z, aluminium);
-      place(width, rail, sashD, centerX, bottom + rail / 2, z, aluminium);
+      const addPart = (w: number, h: number, d: number, x: number, y: number, pz: number) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), aluminium);
+        mesh.position.set(x, y, pz);
+        mesh.castShadow = true;
+        targetGroup.add(mesh);
+        this.markSelectable(mesh, userData);
+      };
+      addPart(stile, innerH, sashD, centerX - width / 2 + stile / 2, innerY, z);
+      addPart(stile, innerH, sashD, centerX + width / 2 - stile / 2, innerY, z);
+      addPart(width, rail, sashD, centerX, top - rail / 2, z);
+      addPart(width, rail, sashD, centerX, bottom + rail / 2, z);
       const glass = new THREE.Mesh(
         new THREE.PlaneGeometry(Math.max(0.12, width - stile * 2), Math.max(0.2, innerH - rail * 2)),
         glassMat
       );
       glass.position.set(centerX, innerY, z);
       glass.renderOrder = 2;
-      parent.add(glass);
+      targetGroup.add(glass);
       this.markSelectable(glass, userData);
     };
 
     const pullMat = new THREE.MeshStandardMaterial({ color: '#3a4148', metalness: 0.72, roughness: 0.24 });
     const pull = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.32, 0.02), pullMat);
+    const slidingLeafGroup = new THREE.Group();
+    parent.add(slidingLeafGroup);
+    let slideDistance = -innerW * 0.45;
     if (panes === 3) {
       const overlap = 0.04;
       const wideLeaf = (innerW + overlap * 2) / 3;
@@ -7062,17 +7142,31 @@ export class HouseScene {
       const left = -innerW / 2 + wideLeaf / 2;
       const centre = left + step;
       addSash(left, frameZ - 0.012, wideLeaf);
-      addSash(centre, frameZ + 0.016, wideLeaf);
+      addSash(centre, frameZ + 0.016, wideLeaf, slidingLeafGroup);
       addSash(centre + step, frameZ - 0.012, wideLeaf);
       pull.position.set(centre, doorY - 0.08, frameZ + 0.016 + sashD / 2 + 0.012);
+      slideDistance = -step * 0.92;
     } else {
       addSash(-innerW / 4, frameZ - 0.012, leafW);
-      addSash(innerW / 4, frameZ + 0.016, leafW);
+      addSash(innerW / 4, frameZ + 0.016, leafW, slidingLeafGroup);
       const meetingX = innerW / 4 - leafW / 2 + stile + 0.01;
       pull.position.set(meetingX, doorY - 0.08, frameZ + 0.016 + sashD / 2 + 0.012);
+      slideDistance = -(innerW / 2 - 0.08);
     }
-    parent.add(pull);
+    slidingLeafGroup.add(pull);
     this.markSelectable(pull, userData);
+    if (typeof userData.slotId === 'string') {
+      this.doorRigs.set(userData.slotId, {
+        kind: 'sliding',
+        pivot: slidingLeafGroup,
+        closedValue: 0,
+        openValue: slideDistance,
+        doorWidth: doorW,
+        doorHeight: doorH,
+        localCenter: new THREE.Vector3(0, doorY, frameZ),
+        parent
+      });
+    }
   }
 
   private addGateFeature(
@@ -10621,6 +10715,11 @@ export class HouseScene {
       this.camera.updateProjectionMatrix();
       this.cameraFlight = null;
     }
+    if (this.walkthrough?.active && !this.walkthrough.completed && !this.walkthrough.paused) {
+      this.walkthrough.paused = true;
+      this.walkthrough.pausedAt = performance.now();
+      this.emitWalkthroughState();
+    }
     this.followFrame = false;
   };
 
@@ -10811,6 +10910,234 @@ export class HouseScene {
 
     this.flyCamera(nextPosition, nextTarget, this.controls.minDistance, this.camera.near);
     this.requestRender();
+  }
+
+  private applyDoorOpen(slotId: string, openAmount: number) {
+    const rig = this.doorRigs.get(slotId);
+    if (!rig) return;
+    const t = Math.min(1, Math.max(0, openAmount));
+    const value = rig.closedValue + (rig.openValue - rig.closedValue) * t;
+    if (rig.kind === 'hinged') {
+      rig.pivot.rotation.y = value;
+    } else {
+      rig.pivot.position.x = value;
+    }
+  }
+
+  private emitWalkthroughState() {
+    if (!this.onWalkthroughState) return;
+    const wt = this.walkthrough;
+    if (!wt || !wt.active) {
+      this.onWalkthroughState({
+        active: false,
+        paused: false,
+        completed: false,
+        stageIndex: 0,
+        stageCount: 0,
+        stageId: '',
+        labelKey: '',
+        progress: 0
+      });
+      return;
+    }
+    const stage = wt.stages[Math.min(wt.stageIndex, wt.stages.length - 1)];
+    const stageFraction = wt.completed
+      ? 1
+      : Math.min(1, Math.max(0, ((wt.paused ? wt.pausedAt : performance.now()) - wt.stageStarted) / Math.max(1, stage.durationMs)));
+    const progress = wt.stages.length > 0
+      ? Math.min(1, (wt.stageIndex + stageFraction) / wt.stages.length)
+      : 1;
+    this.onWalkthroughState({
+      active: true,
+      paused: wt.paused,
+      completed: wt.completed,
+      stageIndex: wt.stageIndex,
+      stageCount: wt.stages.length,
+      stageId: stage?.id ?? '',
+      labelKey: stage?.labelKey ?? '',
+      roomType: stage?.roomType,
+      progress
+    });
+  }
+
+  /**
+   * Open the clicked door and fly the camera inside the house for a guided
+   * walkthrough showing the ground floor, all placed rooms, and the loft.
+   */
+  public startDoorWalkthrough(slotId?: string): boolean {
+    this.flushPendingRebuild();
+    const resolvedSlotId = slotId && this.doorRigs.has(slotId)
+      ? slotId
+      : this.doorRigs.keys().next().value;
+    if (!resolvedSlotId) return false;
+    const rig = this.doorRigs.get(resolvedSlotId);
+    if (!rig) return false;
+
+    this.followFrame = false;
+    this.cameraFlight = null;
+    this.updateHoverBox(null);
+    this.updateHighlightBox(null);
+
+    rig.parent.updateMatrixWorld(true);
+    const worldDoorPos = rig.localCenter.clone().applyMatrix4(rig.parent.matrixWorld);
+    const outwardNormal = new THREE.Vector3(0, 0, 1)
+      .transformDirection(rig.parent.matrixWorld)
+      .setY(0);
+    if (outwardNormal.lengthSq() < 1e-6) outwardNormal.set(0, 0, 1);
+    outwardNormal.normalize();
+
+    const shell = this.timberShell();
+    const rooms: WalkthroughRoomInfo[] = this.interiorGroup.children
+      .filter((child) => child.userData?.type === 'room_zone')
+      .map((child) => ({
+        id: String(child.userData.roomId ?? ''),
+        type: String(child.userData.roomType ?? 'room'),
+        x: child.position.x,
+        y: child.position.y,
+        z: child.position.z,
+        w: Number(child.userData.w ?? 2),
+        d: Number(child.userData.d ?? 2)
+      }));
+
+    const wallTop = this.wallTopM();
+    const loftWalkY = this.currentConfig.hasLoft ? loftJoistTop(wallTop) + LOFT_FLOORBOARD : null;
+    const loftBounds = this.currentConfig.hasLoft ? this.loftLimits() : null;
+
+    const stages = buildWalkthroughStages({
+      doorPos: { x: worldDoorPos.x, y: worldDoorPos.y, z: worldDoorPos.z },
+      outwardNormal: { x: outwardNormal.x, y: 0, z: outwardNormal.z },
+      shell: {
+        x: shell.x,
+        z: shell.z,
+        widthM: shell.widthM,
+        depthM: shell.depthM,
+        heightM: this.currentConfig.heightMm / 1000
+      },
+      hasLoft: Boolean(this.currentConfig.hasLoft),
+      loftWalkY,
+      loftBounds,
+      rooms
+    });
+
+    const savedPos = this.walkthrough?.savedPos ?? this.camera.position.clone();
+    const savedTarget = this.walkthrough?.savedTarget ?? this.controls.target.clone();
+    const savedMinDistance = this.walkthrough?.savedMinDistance ?? this.controls.minDistance;
+    const savedNear = this.walkthrough?.savedNear ?? this.camera.near;
+    const savedShowDimensions = this.walkthrough?.savedShowDimensions ?? this.dimensionsGroup.visible;
+
+    // Close any previously opened door if switching doors
+    if (this.walkthrough && this.walkthrough.slotId !== resolvedSlotId) {
+      this.applyDoorOpen(this.walkthrough.slotId, 0);
+    }
+
+    this.dimensionsGroup.visible = false;
+    this.roofGroup.visible = true;
+    this.wallsGroup.visible = true;
+    this.interiorGroup.visible = true;
+    this.loftGroup.visible = Boolean(this.currentConfig.hasLoft);
+    this.controls.minDistance = 0.1;
+    this.camera.near = 0.08;
+    this.camera.updateProjectionMatrix();
+
+    this.walkthrough = {
+      active: true,
+      paused: false,
+      completed: false,
+      slotId: resolvedSlotId,
+      stages,
+      stageIndex: 0,
+      stageStarted: performance.now(),
+      pausedAt: 0,
+      fromPos: this.camera.position.clone(),
+      fromTarget: this.controls.target.clone(),
+      fromDoorOpen: 0,
+      currentDoorOpen: 0,
+      savedPos,
+      savedTarget,
+      savedMinDistance,
+      savedNear,
+      savedShowDimensions
+    };
+
+    this.emitWalkthroughState();
+    this.requestRender();
+    return true;
+  }
+
+  public toggleWalkthroughPause() {
+    const wt = this.walkthrough;
+    if (!wt || !wt.active || wt.completed) return;
+    const now = performance.now();
+    if (wt.paused) {
+      wt.stageStarted += now - wt.pausedAt;
+      wt.fromPos.copy(this.camera.position);
+      wt.fromTarget.copy(this.controls.target);
+      wt.fromDoorOpen = wt.currentDoorOpen;
+      wt.stageStarted = now;
+      wt.paused = false;
+    } else {
+      wt.paused = true;
+      wt.pausedAt = now;
+    }
+    this.emitWalkthroughState();
+    this.requestRender();
+  }
+
+  public replayWalkthrough() {
+    const slotId = this.walkthrough?.slotId;
+    if (!slotId) return;
+    this.startDoorWalkthrough(slotId);
+  }
+
+  public exitWalkthrough() {
+    const wt = this.walkthrough;
+    if (!wt) return;
+    this.applyDoorOpen(wt.slotId, 0);
+    this.dimensionsGroup.visible = wt.savedShowDimensions;
+    const targetPos = wt.savedPos.clone();
+    const targetLook = wt.savedTarget.clone();
+    const restoreMin = wt.savedMinDistance;
+    const restoreNear = wt.savedNear;
+    this.walkthrough = null;
+    this.emitWalkthroughState();
+    this.flyCamera(targetPos, targetLook, restoreMin, restoreNear);
+    this.requestRender();
+  }
+
+  private stepWalkthrough() {
+    const wt = this.walkthrough;
+    if (!wt || !wt.active || wt.paused || wt.completed) return;
+    const stage = wt.stages[wt.stageIndex];
+    if (!stage) {
+      wt.completed = true;
+      this.emitWalkthroughState();
+      return;
+    }
+
+    const now = performance.now();
+    const raw = (now - wt.stageStarted) / Math.max(1, stage.durationMs);
+    const t = easeInOutCubic(raw);
+
+    this.camera.position.lerpVectors(wt.fromPos, stage.position, t);
+    this.controls.target.lerpVectors(wt.fromTarget, stage.lookAt, t);
+    this.camera.lookAt(this.controls.target);
+
+    wt.currentDoorOpen = wt.fromDoorOpen + (stage.doorOpen - wt.fromDoorOpen) * t;
+    this.applyDoorOpen(wt.slotId, wt.currentDoorOpen);
+
+    if (raw >= 1) {
+      wt.stageIndex += 1;
+      if (wt.stageIndex >= wt.stages.length) {
+        wt.stageIndex = wt.stages.length - 1;
+        wt.completed = true;
+      } else {
+        wt.fromPos.copy(this.camera.position);
+        wt.fromTarget.copy(this.controls.target);
+        wt.fromDoorOpen = wt.currentDoorOpen;
+        wt.stageStarted = now;
+      }
+    }
+    this.emitWalkthroughState();
   }
 
   private nudgeZoom(distance: number) {
@@ -11261,7 +11588,12 @@ export class HouseScene {
     }
 
     const controlsMoved = this.controls.update();
-    const animating = Boolean(this.cameraFlight || this.ghostFlight || this.shellFlight);
+    const walkthroughRunning = Boolean(
+      this.walkthrough?.active && !this.walkthrough.paused && !this.walkthrough.completed
+    );
+    const animating = Boolean(
+      this.cameraFlight || this.ghostFlight || this.shellFlight || walkthroughRunning
+    );
     const activeInteraction = Boolean(
       this.draggingRoom || this.draggingSlot || this.draggingFixture || this.measuring
     );
@@ -11271,6 +11603,7 @@ export class HouseScene {
     }
 
     this.needsRender = false;
+    this.stepWalkthrough();
     this.stepCameraFlight();
     this.stepGhost();
     this.stepShell();

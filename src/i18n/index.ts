@@ -1063,6 +1063,27 @@ const sv = {
     groundedNote: 'Baserat på din 3D-modell just nu',
     clear: 'Rensa'
   },
+  walkthrough: {
+    title: 'Rundtur inne i huset',
+    openingDoor: 'Öppnar dörren…',
+    entering: 'Går in i huset…',
+    livingArea: 'Allrum & entréplan',
+    viewingRoom: 'Visar {room}',
+    ascendingLoft: 'Flyger upp mot loftet…',
+    onLoft: 'Uppe på loftet',
+    tourComplete: 'Rundtur klar — dra för att se dig omkring',
+    pausedHint: 'Pausad — dra för att se dig omkring',
+    pause: 'Pausa',
+    resume: 'Fortsätt',
+    replay: 'Igen',
+    exit: 'Gå ut',
+    room: {
+      bedroom: 'sovrum',
+      bathroom: 'badrum',
+      kitchen: 'kök',
+      storage: 'förråd'
+    }
+  },
   houseImport: {
     title: 'AI-husimport',
     pictureMode: 'Välj AI-verktyg',
@@ -2220,6 +2241,27 @@ const en = {
     thinking: 'Reading your live 3D house model…',
     groundedNote: 'Grounded in your live 3D model',
     clear: 'Clear'
+  },
+  walkthrough: {
+    title: 'Interior Walkthrough',
+    openingDoor: 'Opening the door…',
+    entering: 'Stepping inside…',
+    livingArea: 'Main living area',
+    viewingRoom: 'Viewing {room}',
+    ascendingLoft: 'Flying up to the loft…',
+    onLoft: 'Up on the loft',
+    tourComplete: 'Tour complete — drag to look around',
+    pausedHint: 'Paused — drag to look around',
+    pause: 'Pause',
+    resume: 'Resume',
+    replay: 'Replay',
+    exit: 'Exit',
+    room: {
+      bedroom: 'bedroom',
+      bathroom: 'bathroom',
+      kitchen: 'kitchen',
+      storage: 'storage'
+    }
   },
   houseImport: {
     title: 'AI house import',

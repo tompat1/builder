@@ -206,6 +206,68 @@
       </div>
     </transition>
 
+    <!-- Door Fly-In Interior Walkthrough HUD -->
+    <transition
+      enter-active-class="transition duration-200 ease-out"
+      enter-from-class="opacity-0 translate-y-2 scale-95"
+      enter-to-class="opacity-100 translate-y-0 scale-100"
+      leave-active-class="transition duration-150 ease-in"
+      leave-from-class="opacity-100 translate-y-0 scale-100"
+      leave-to-class="opacity-0 translate-y-2 scale-95"
+    >
+      <div
+        v-if="walkthroughState.active"
+        id="door-walkthrough-hud"
+        class="pointer-events-auto absolute bottom-24 left-1/2 z-40 flex w-[min(92vw,420px)] -translate-x-1/2 flex-col gap-2 rounded-2xl border border-slate-700/60 bg-slate-950/95 px-4 py-3 text-white shadow-2xl md:bottom-8"
+        role="region"
+        :aria-label="t('walkthrough.title')"
+      >
+        <div class="flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <p class="text-[10px] font-bold uppercase tracking-wider text-orange-400">
+              {{ t('walkthrough.title') }}
+            </p>
+            <p class="truncate text-sm font-bold leading-snug text-white">
+              {{ walkthroughStageLabel }}
+            </p>
+          </div>
+          <div class="flex shrink-0 items-center gap-1.5">
+            <button
+              v-if="!walkthroughState.completed"
+              id="btn-walkthrough-pause"
+              type="button"
+              class="flex h-9 items-center justify-center rounded-xl bg-white/10 px-3 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+              @click="engine?.toggleWalkthroughPause()"
+            >
+              {{ walkthroughState.paused ? t('walkthrough.resume') : t('walkthrough.pause') }}
+            </button>
+            <button
+              id="btn-walkthrough-replay"
+              type="button"
+              class="flex h-9 items-center justify-center rounded-xl bg-white/10 px-3 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+              @click="engine?.replayWalkthrough()"
+            >
+              {{ t('walkthrough.replay') }}
+            </button>
+            <button
+              id="btn-walkthrough-exit"
+              type="button"
+              class="flex h-9 items-center justify-center rounded-xl bg-[#FF5A00] px-3 text-xs font-bold text-white transition hover:bg-[#e65000] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              @click="engine?.exitWalkthrough()"
+            >
+              {{ t('walkthrough.exit') }}
+            </button>
+          </div>
+        </div>
+        <div class="h-1 w-full overflow-hidden rounded-full bg-white/15" aria-hidden="true">
+          <div
+            class="h-full rounded-full bg-[#FF5A00] transition-all duration-150"
+            :style="{ width: `${Math.round(walkthroughState.progress * 100)}%` }"
+          ></div>
+        </div>
+      </div>
+    </transition>
+
     <!-- Drag to orbit hint -->
     <transition
       enter-active-class="transition duration-500 ease-out"
@@ -289,6 +351,7 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue';
 import { HouseScene, type FramingHoverItem } from '../three-engine/HouseScene';
+import type { WalkthroughState } from '../three-engine/walkthroughTour';
 import { useConfigStore } from '../store/useConfigStore';
 import { isWidthFallPulpet, type RoofId } from '../store/roof';
 import { noteTargetId, noteVisibleInView } from '../notes/board';
@@ -306,6 +369,26 @@ let engine: HouseScene | null = null;
 let lastLoftRailKey = '';
 const showDragHint = ref(false);
 const compassDial = ref(0);
+const walkthroughState = ref<WalkthroughState>({
+  active: false,
+  paused: false,
+  completed: false,
+  stageIndex: 0,
+  stageCount: 0,
+  stageId: '',
+  labelKey: '',
+  progress: 0
+});
+
+const walkthroughStageLabel = computed(() => {
+  const { labelKey, roomType, paused, completed } = walkthroughState.value;
+  if (paused && !completed) return t('walkthrough.pausedHint');
+  if (roomType && labelKey === 'walkthrough.viewingRoom') {
+    const roomName = t(`walkthrough.room.${roomType}`);
+    return t('walkthrough.viewingRoom', { room: roomName });
+  }
+  return labelKey ? t(labelKey) : '';
+});
 const hoveredFramingItem = ref<FramingHoverItem | null>(null);
 const fixturePowerReadout = ref<{ label: string; x: number; y: number } | null>(null);
 const hoveredFixture = ref<{
@@ -499,10 +582,19 @@ onMounted(() => {
 
     // Wire raycast clicks & hover from 3D scene to store
     engine.onPanelClick = (slotId) => {
-      store.selectSlot(slotId);
       const slot = store.wallSlots[slotId];
+      if (slot?.type === 'door' && store.selectedCategory !== 'doors' && !store.framingWalkthrough) {
+        store.deselectSlot();
+        engine?.startDoorWalkthrough(slotId);
+        return;
+      }
+      store.selectSlot(slotId);
       if (slot?.type === 'door' || slot?.type === 'gate') store.selectCategory('doors');
       else if (slot?.type === 'window') store.selectCategory('windows');
+    };
+
+    engine.onWalkthroughState = (state) => {
+      walkthroughState.value = state;
     };
 
     engine.onSlotMove = (fromSlotId, toSlotId) => {
@@ -611,6 +703,11 @@ onMounted(() => {
 function onRoomKey(event: KeyboardEvent) {
   const target = event.target as HTMLElement | null;
   if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+  if (event.key === 'Escape' && walkthroughState.value.active) {
+    event.preventDefault();
+    engine?.exitWalkthrough();
+    return;
+  }
   if (event.key === 'Escape' && selectedFixture.value) {
     event.preventDefault();
     engine?.clearFixtureSelection();
@@ -1023,6 +1120,8 @@ defineExpose({
   zoomOut: () => engine?.zoomOut(),
   panView,
   centerInViewport,
+  startDoorWalkthrough: (slotId?: string) => engine?.startDoorWalkthrough(slotId),
+  exitWalkthrough: () => engine?.exitWalkthrough(),
   resetView: () => engine?.resetView(),
   reframeInterior: () => engine?.reframeInterior(),
   frameFramingStep: (step: number) => engine?.frameFramingStep(step),
