@@ -10722,6 +10722,38 @@ export class HouseScene {
     this.nudgeZoom(-1.5);
   }
 
+  /**
+   * Shift (pan) the house position vertically or horizontally in the 3D view
+   * without rotating the camera. Positive dx shifts the house right on screen;
+   * positive dy shifts the house up on screen.
+   */
+  public panView(dx: number, dy: number) {
+    if (!dx && !dy) return;
+    this.followFrame = false;
+    if (this.cameraFlight) {
+      this.controls.minDistance = this.cameraFlight.minDistance;
+      this.camera.near = this.cameraFlight.near;
+      this.camera.updateProjectionMatrix();
+      this.cameraFlight = null;
+    }
+    this.camera.updateMatrixWorld();
+    const dist = this.camera.position.distanceTo(this.controls.target);
+    const step = Math.max(0.45, dist * 0.12);
+    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0).normalize();
+    const up = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1).normalize();
+    // Moving the camera opposite to (dx, dy) shifts the house in the (dx, dy) screen direction.
+    const offset = new THREE.Vector3()
+      .addScaledVector(right, -dx * step)
+      .addScaledVector(up, -dy * step);
+    this.flyCamera(
+      this.camera.position.clone().add(offset),
+      this.controls.target.clone().add(offset),
+      this.controls.minDistance,
+      this.camera.near
+    );
+    this.requestRender();
+  }
+
   private nudgeZoom(distance: number) {
     this.followFrame = false;
     if (this.cameraFlight) {

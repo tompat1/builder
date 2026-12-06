@@ -13,21 +13,90 @@
     ></div>
 
     <div
-      v-if="store.viewMode === 'utsida'"
-      id="compass-rose"
-      class="compass-rose pointer-events-none absolute left-3 top-24 z-20 md:left-6 md:top-28"
-      role="img"
-      :aria-label="t('tools.facing')"
+      class="pointer-events-none absolute left-3 top-24 z-20 flex items-center gap-2.5 md:left-6 md:top-28"
     >
-      <span
-        v-for="mark in compassMarks"
-        :key="mark.id"
-        class="compass-mark"
-        :class="{ 'compass-north': mark.id === 'n' }"
-        :style="{ transform: `translate(-50%, -50%) translate(${mark.x}px, ${mark.y}px)` }"
-      >{{ mark.letter }}</span>
-      <span class="compass-needle" :style="{ transform: `rotate(${compassDial}deg)` }" aria-hidden="true"></span>
-      <span class="compass-hub" aria-hidden="true"></span>
+      <div
+        v-if="store.viewMode === 'utsida'"
+        id="compass-rose"
+        class="compass-rose relative shrink-0"
+        role="img"
+        :aria-label="t('tools.facing')"
+      >
+        <span
+          v-for="mark in compassMarks"
+          :key="mark.id"
+          class="compass-mark"
+          :class="{ 'compass-north': mark.id === 'n' }"
+          :style="{ transform: `translate(-50%, -50%) translate(${mark.x}px, ${mark.y}px)` }"
+        >{{ mark.letter }}</span>
+        <span class="compass-needle" :style="{ transform: `rotate(${compassDial}deg)` }" aria-hidden="true"></span>
+        <span class="compass-hub" aria-hidden="true"></span>
+      </div>
+
+      <!-- 4-way horizontal / vertical view shift control (pans without rotating) -->
+      <div
+        id="view-pan-pad"
+        class="view-pan-pad pointer-events-auto grid grid-cols-3 grid-rows-3 place-items-center"
+        role="group"
+        :aria-label="t('tools.panViewGroup')"
+      >
+        <span aria-hidden="true"></span>
+        <button
+          id="btn-pan-up"
+          type="button"
+          class="view-pan-btn"
+          :title="t('tools.panUp')"
+          :aria-label="t('tools.panUp')"
+          @click="panView(0, 1)"
+        >
+          <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>
+        </button>
+        <span aria-hidden="true"></span>
+
+        <button
+          id="btn-pan-left"
+          type="button"
+          class="view-pan-btn"
+          :title="t('tools.panLeft')"
+          :aria-label="t('tools.panLeft')"
+          @click="panView(-1, 0)"
+        >
+          <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+        </button>
+        <button
+          id="btn-pan-center"
+          type="button"
+          class="view-pan-center"
+          :title="t('tools.resetView')"
+          :aria-label="t('tools.resetView')"
+          @click="engine?.resetView()"
+        >
+          <span class="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true"></span>
+        </button>
+        <button
+          id="btn-pan-right"
+          type="button"
+          class="view-pan-btn"
+          :title="t('tools.panRight')"
+          :aria-label="t('tools.panRight')"
+          @click="panView(1, 0)"
+        >
+          <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+        </button>
+
+        <span aria-hidden="true"></span>
+        <button
+          id="btn-pan-down"
+          type="button"
+          class="view-pan-btn"
+          :title="t('tools.panDown')"
+          :aria-label="t('tools.panDown')"
+          @click="panView(0, -1)"
+        >
+          <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <span aria-hidden="true"></span>
+      </div>
     </div>
 
     <transition
@@ -940,10 +1009,15 @@ onBeforeUnmount(() => {
   engine?.destroy();
 });
 
+function panView(dx: number, dy: number) {
+  engine?.panView(dx, dy);
+}
+
 defineExpose({
   getCanvas: () => engine?.getCanvas(),
   zoomIn: () => engine?.zoomIn(),
   zoomOut: () => engine?.zoomOut(),
+  panView,
   resetView: () => engine?.resetView(),
   reframeInterior: () => engine?.reframeInterior(),
   frameFramingStep: (step: number) => engine?.frameFramingStep(step),
@@ -999,6 +1073,59 @@ defineExpose({
   margin: -3px 0 0 -3px;
   border-radius: 999px;
   background: #173d35;
+}
+
+.view-pan-pad {
+  width: 72px;
+  height: 72px;
+  padding: 3px;
+  border-radius: 18px;
+  border: 1.5px solid rgb(23 61 53 / 0.22);
+  background: rgb(245 243 236 / 0.94);
+  box-shadow: 0 8px 18px rgb(23 61 53 / 0.12);
+}
+
+.view-pan-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  color: #173d35;
+  transition: background-color 140ms ease, color 140ms ease, transform 100ms ease;
+}
+
+.view-pan-btn:hover {
+  background: rgb(23 61 53 / 0.1);
+}
+
+.view-pan-btn:active {
+  transform: scale(0.92);
+  background: #173d35;
+  color: #ffffff;
+}
+
+.view-pan-btn:focus-visible,
+.view-pan-center:focus-visible {
+  outline: 2px solid #173d35;
+  outline-offset: 1px;
+}
+
+.view-pan-center {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  color: rgb(23 61 53 / 0.55);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.view-pan-center:hover {
+  background: rgb(23 61 53 / 0.1);
+  color: #ff5a00;
 }
 
 .measuring-active,
