@@ -1516,6 +1516,15 @@ export class HouseScene {
       this.updateHoverBox(null);
       this.onPanelHover?.(null, 0, 0);
       this.updateRoomPreview(null);
+      const doorSlot = this.doorSlotAt(e.clientX, e.clientY);
+      if (doorSlot) {
+        this.updateWalkMarker(null);
+        this.container.style.cursor = 'pointer';
+        if (this.renderer?.domElement) {
+          this.renderer.domElement.style.cursor = 'pointer';
+        }
+        return;
+      }
       const walkable = this.walkablePointAt(e.clientX, e.clientY);
       this.updateWalkMarker(walkable);
       const cursor = walkable ? 'pointer' : 'grab';
@@ -1737,6 +1746,10 @@ export class HouseScene {
         && this.walkthrough.enteredInterior
         && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6
       ) {
+        if (this.doorSlotAt(e.clientX, e.clientY)) {
+          this.exitWalkthrough();
+          return;
+        }
         const hit = this.walkablePointAt(e.clientX, e.clientY);
         if (hit) {
           this.walkToFloorPoint(hit);
@@ -11235,20 +11248,51 @@ export class HouseScene {
     this.updateWalkMarker(null);
     this.applyDoorOpen(wt.slotId, 0);
     this.dimensionsGroup.visible = wt.savedShowDimensions;
+
+    const shell = this.timberShell();
     const targetPos = wt.savedPos.clone();
     const targetLook = wt.savedTarget.clone();
-    const restoreMin = wt.savedMinDistance;
+    const isInsideShell =
+      Math.abs(targetPos.x - shell.x) < shell.widthM / 2 + 1.0
+      && Math.abs(targetPos.z - shell.z) < shell.depthM / 2 + 1.0;
+
+    const restoreMin = Math.max(3.5, wt.savedMinDistance);
+    const restoreMax = Math.max(35, wt.savedMaxDistance);
     const restoreNear = wt.savedNear;
-    this.controls.maxDistance = wt.savedMaxDistance;
+    this.controls.minDistance = restoreMin;
+    this.controls.maxDistance = restoreMax;
     this.controls.maxPolarAngle = wt.savedMaxPolarAngle;
     this.controls.minPolarAngle = wt.savedMinPolarAngle;
     this.controls.enablePan = wt.savedEnablePan;
     this.camera.fov = wt.savedFov;
+    this.camera.near = restoreNear;
     this.camera.updateProjectionMatrix();
     this.walkthrough = null;
     this.emitWalkthroughState();
-    this.flyCamera(targetPos, targetLook, restoreMin, restoreNear);
+
+    if (isInsideShell) {
+      this.followFrame = true;
+      this.frameOutsideStart();
+    } else {
+      this.camera.position.copy(targetPos);
+      this.controls.target.copy(targetLook);
+      this.controls.update();
+    }
     this.requestRender();
+  }
+
+  /** Detect whether the user is pointing at an exterior door mesh from inside walkthrough mode. */
+  private doorSlotAt(clientX: number, clientY: number): string | null {
+    if (!this.rayFromScreen(clientX, clientY)) return null;
+    const hits = this.raycaster.intersectObjects(this.interactivePanels, false);
+    for (const hit of hits) {
+      if (!this.hitIsVisible(hit)) continue;
+      const slotId = hit.object.userData?.slotId;
+      if (typeof slotId !== 'string') continue;
+      const slot = this.currentConfig.wallSlots[slotId];
+      if (slot?.type === 'door') return slotId;
+    }
+    return null;
   }
 
   /** Configure OrbitControls as an in-place 360° head-look pivot at the person's eye position. */

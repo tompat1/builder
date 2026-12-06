@@ -80,6 +80,8 @@ test('Door-click walkthrough is wired end-to-end in HouseScene and HouseCanvas',
 
   assert.match(scene, /public startDoorWalkthrough\(/);
   assert.match(scene, /public exitWalkthrough\(/);
+  assert.match(scene, /private doorSlotAt\(/);
+  assert.match(scene, /if \(this\.doorSlotAt\(e\.clientX, e\.clientY\)\)/);
   assert.match(scene, /this\.doorRigs\.set\(/);
   assert.match(scene, /this\.stepWalkthrough\(\)/);
   assert.match(canvas, /id="door-walkthrough-hud"/);
