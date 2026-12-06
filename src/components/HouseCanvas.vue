@@ -13,6 +13,7 @@
     ></div>
 
     <div
+      v-if="!store.doorWalkthroughActive"
       class="pointer-events-none absolute left-3 top-24 z-20 flex items-center gap-2.5 md:left-6 md:top-28"
     >
       <div

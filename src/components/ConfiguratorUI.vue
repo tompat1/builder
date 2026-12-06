@@ -24,13 +24,13 @@
       class="pointer-events-none absolute inset-0 z-10 overflow-hidden"
     >
       <!-- 3D Dimension Overlay -->
-      <DimensionOverlay />
-      <MeasureRuler />
+      <DimensionOverlay v-if="!store.doorWalkthroughActive" />
+      <MeasureRuler v-if="!store.doorWalkthroughActive" />
 
       <!-- In-Scene Wall Panel Interaction Overlay (disabled in fullscreen mode and walkthrough) -->
-      <PanelSlotOverlay v-if="!store.isFullscreen && !store.framingWalkthrough" />
+      <PanelSlotOverlay v-if="!store.isFullscreen && !store.framingWalkthrough && !store.doorWalkthroughActive" />
 
-      <HouseNotes />
+      <HouseNotes v-if="!store.doorWalkthroughActive" />
     </div>
 
     <!-- Master Carpenter Timber Framing Walkthrough Overlay -->
@@ -41,6 +41,7 @@
     <div class="pointer-events-none mt-auto flex w-full min-w-0 flex-col gap-2 min-[1180px]:contents">
     <!-- Lower-Left Toolset (Zoom, Fullscreen, Center, Measure, Undo, Redo, Notes) -->
     <ToolSet
+      v-if="!store.doorWalkthroughActive"
       :ai-open="isHouseImportOpen"
       :chat-open="isHouseChatOpen"
       @zoom-in="$emit('zoom-in')"
