@@ -149,8 +149,13 @@ import {
   computeViewportPanScalars
 } from './viewportCenter';
 import {
+  DEFAULT_WALKTHROUGH_SETTINGS,
+  applyWalkthroughCameraModifiers,
   buildWalkthroughStages,
+  clampWalkthroughSettings,
+  effectiveWalkthroughFov,
   type WalkthroughRoomInfo,
+  type WalkthroughSettings,
   type WalkthroughStage,
   type WalkthroughState
 } from './walkthroughTour';
@@ -542,23 +547,29 @@ export class HouseScene {
     localCenter: THREE.Vector3;
     parent: THREE.Object3D;
   }>();
+  private walkthroughSettings: WalkthroughSettings = { ...DEFAULT_WALKTHROUGH_SETTINGS };
   private walkthrough: {
     active: boolean;
     paused: boolean;
     completed: boolean;
+    enteredInterior: boolean;
     slotId: string;
     stages: WalkthroughStage[];
     stageIndex: number;
-    stageStarted: number;
-    pausedAt: number;
+    stageElapsedMs: number;
+    lastStepNow: number;
     fromPos: THREE.Vector3;
     fromTarget: THREE.Vector3;
     fromDoorOpen: number;
     currentDoorOpen: number;
+    basePos: THREE.Vector3;
+    baseTarget: THREE.Vector3;
+    shellHeightM: number;
     savedPos: THREE.Vector3;
     savedTarget: THREE.Vector3;
     savedMinDistance: number;
     savedNear: number;
+    savedFov: number;
     savedShowDimensions: boolean;
   } | null = null;
 
@@ -9367,6 +9378,16 @@ export class HouseScene {
       this.applyViewMode();
       return;
     }
+    if (config.isFullscreen !== undefined && Object.keys(config).length === 1) {
+      this.currentConfig.isFullscreen = config.isFullscreen;
+      if (config.isFullscreen) {
+        this.currentConfig.selectedSlotId = null;
+        this.updateHighlightBox(null);
+        this.updateHoverBox(null);
+      }
+      this.requestRender();
+      return;
+    }
     if (config.showInnerWalls !== undefined && Object.keys(config).length === 1) {
       this.currentConfig.showInnerWalls = config.showInnerWalls;
       this.innerWallsGroup.visible = this.currentConfig.viewMode === 'blueprint'
@@ -10717,7 +10738,8 @@ export class HouseScene {
     }
     if (this.walkthrough?.active && !this.walkthrough.completed && !this.walkthrough.paused) {
       this.walkthrough.paused = true;
-      this.walkthrough.pausedAt = performance.now();
+      this.walkthrough.basePos.copy(this.camera.position);
+      this.walkthrough.baseTarget.copy(this.controls.target);
       this.emitWalkthroughState();
     }
     this.followFrame = false;
@@ -10932,18 +10954,20 @@ export class HouseScene {
         active: false,
         paused: false,
         completed: false,
+        enteredInterior: false,
         stageIndex: 0,
         stageCount: 0,
         stageId: '',
         labelKey: '',
-        progress: 0
+        progress: 0,
+        settings: { ...this.walkthroughSettings }
       });
       return;
     }
     const stage = wt.stages[Math.min(wt.stageIndex, wt.stages.length - 1)];
     const stageFraction = wt.completed
       ? 1
-      : Math.min(1, Math.max(0, ((wt.paused ? wt.pausedAt : performance.now()) - wt.stageStarted) / Math.max(1, stage.durationMs)));
+      : Math.min(1, Math.max(0, wt.stageElapsedMs / Math.max(1, stage.durationMs)));
     const progress = wt.stages.length > 0
       ? Math.min(1, (wt.stageIndex + stageFraction) / wt.stages.length)
       : 1;
@@ -10951,13 +10975,42 @@ export class HouseScene {
       active: true,
       paused: wt.paused,
       completed: wt.completed,
+      enteredInterior: wt.enteredInterior,
       stageIndex: wt.stageIndex,
       stageCount: wt.stages.length,
       stageId: stage?.id ?? '',
       labelKey: stage?.labelKey ?? '',
       roomType: stage?.roomType,
-      progress
+      progress,
+      settings: { ...this.walkthroughSettings }
     });
+  }
+
+  public setWalkthroughSettings(patch: Partial<WalkthroughSettings>) {
+    this.walkthroughSettings = clampWalkthroughSettings(patch, this.walkthroughSettings);
+    const wt = this.walkthrough;
+    if (wt && wt.active) {
+      const targetFov = effectiveWalkthroughFov(this.walkthroughSettings, wt.enteredInterior, wt.savedFov);
+      if (wt.enteredInterior || wt.completed || wt.paused) {
+        this.camera.fov = targetFov;
+        this.camera.updateProjectionMatrix();
+      }
+      if ((wt.paused || wt.completed) && wt.enteredInterior) {
+        const modPos = applyWalkthroughCameraModifiers(
+          wt.basePos,
+          wt.baseTarget,
+          this.walkthroughSettings,
+          true,
+          wt.shellHeightM
+        );
+        this.camera.position.copy(modPos);
+        this.controls.target.copy(wt.baseTarget);
+        this.camera.lookAt(this.controls.target);
+        this.controls.update();
+      }
+    }
+    this.emitWalkthroughState();
+    this.requestRender();
   }
 
   /**
@@ -10987,6 +11040,7 @@ export class HouseScene {
     outwardNormal.normalize();
 
     const shell = this.timberShell();
+    const shellHeightM = this.currentConfig.heightMm / 1000;
     const rooms: WalkthroughRoomInfo[] = this.interiorGroup.children
       .filter((child) => child.userData?.type === 'room_zone')
       .map((child) => ({
@@ -11011,7 +11065,7 @@ export class HouseScene {
         z: shell.z,
         widthM: shell.widthM,
         depthM: shell.depthM,
-        heightM: this.currentConfig.heightMm / 1000
+        heightM: shellHeightM
       },
       hasLoft: Boolean(this.currentConfig.hasLoft),
       loftWalkY,
@@ -11023,6 +11077,7 @@ export class HouseScene {
     const savedTarget = this.walkthrough?.savedTarget ?? this.controls.target.clone();
     const savedMinDistance = this.walkthrough?.savedMinDistance ?? this.controls.minDistance;
     const savedNear = this.walkthrough?.savedNear ?? this.camera.near;
+    const savedFov = this.walkthrough?.savedFov ?? this.camera.fov;
     const savedShowDimensions = this.walkthrough?.savedShowDimensions ?? this.dimensionsGroup.visible;
 
     // Close any previously opened door if switching doors
@@ -11037,25 +11092,32 @@ export class HouseScene {
     this.loftGroup.visible = Boolean(this.currentConfig.hasLoft);
     this.controls.minDistance = 0.1;
     this.camera.near = 0.08;
+    this.camera.fov = savedFov;
     this.camera.updateProjectionMatrix();
 
+    const now = performance.now();
     this.walkthrough = {
       active: true,
       paused: false,
       completed: false,
+      enteredInterior: false,
       slotId: resolvedSlotId,
       stages,
       stageIndex: 0,
-      stageStarted: performance.now(),
-      pausedAt: 0,
+      stageElapsedMs: 0,
+      lastStepNow: now,
       fromPos: this.camera.position.clone(),
       fromTarget: this.controls.target.clone(),
       fromDoorOpen: 0,
       currentDoorOpen: 0,
+      basePos: this.camera.position.clone(),
+      baseTarget: this.controls.target.clone(),
+      shellHeightM,
       savedPos,
       savedTarget,
       savedMinDistance,
       savedNear,
+      savedFov,
       savedShowDimensions
     };
 
@@ -11069,15 +11131,14 @@ export class HouseScene {
     if (!wt || !wt.active || wt.completed) return;
     const now = performance.now();
     if (wt.paused) {
-      wt.stageStarted += now - wt.pausedAt;
-      wt.fromPos.copy(this.camera.position);
-      wt.fromTarget.copy(this.controls.target);
+      wt.fromPos.copy(wt.basePos);
+      wt.fromTarget.copy(wt.baseTarget);
       wt.fromDoorOpen = wt.currentDoorOpen;
-      wt.stageStarted = now;
+      wt.stageElapsedMs = 0;
+      wt.lastStepNow = now;
       wt.paused = false;
     } else {
       wt.paused = true;
-      wt.pausedAt = now;
     }
     this.emitWalkthroughState();
     this.requestRender();
@@ -11098,6 +11159,8 @@ export class HouseScene {
     const targetLook = wt.savedTarget.clone();
     const restoreMin = wt.savedMinDistance;
     const restoreNear = wt.savedNear;
+    this.camera.fov = wt.savedFov;
+    this.camera.updateProjectionMatrix();
     this.walkthrough = null;
     this.emitWalkthroughState();
     this.flyCamera(targetPos, targetLook, restoreMin, restoreNear);
@@ -11115,11 +11178,42 @@ export class HouseScene {
     }
 
     const now = performance.now();
-    const raw = (now - wt.stageStarted) / Math.max(1, stage.durationMs);
+    const dt = Math.min(100, Math.max(0, now - wt.lastStepNow));
+    wt.lastStepNow = now;
+    wt.stageElapsedMs += dt * this.walkthroughSettings.speed;
+
+    const raw = wt.stageElapsedMs / Math.max(1, stage.durationMs);
     const t = easeInOutCubic(raw);
 
-    this.camera.position.lerpVectors(wt.fromPos, stage.position, t);
-    this.controls.target.lerpVectors(wt.fromTarget, stage.lookAt, t);
+    // Once entering the house (stage 'enter' or later), engage fullscreen + wide-angle FOV
+    if (stage.id !== 'approach' && !wt.enteredInterior) {
+      wt.enteredInterior = true;
+    }
+
+    wt.basePos.lerpVectors(wt.fromPos, stage.position, t);
+    wt.baseTarget.lerpVectors(wt.fromTarget, stage.lookAt, t);
+
+    const interiorFov = effectiveWalkthroughFov(this.walkthroughSettings, true, wt.savedFov);
+    const desiredFov = stage.id === 'approach'
+      ? wt.savedFov
+      : stage.id === 'enter'
+        ? wt.savedFov + (interiorFov - wt.savedFov) * t
+        : interiorFov;
+    if (Math.abs(this.camera.fov - desiredFov) > 0.05) {
+      this.camera.fov = desiredFov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    const finalPos = applyWalkthroughCameraModifiers(
+      wt.basePos,
+      wt.baseTarget,
+      this.walkthroughSettings,
+      wt.enteredInterior && stage.id !== 'enter',
+      wt.shellHeightM
+    );
+
+    this.camera.position.copy(finalPos);
+    this.controls.target.copy(wt.baseTarget);
     this.camera.lookAt(this.controls.target);
 
     wt.currentDoorOpen = wt.fromDoorOpen + (stage.doorOpen - wt.fromDoorOpen) * t;
@@ -11131,10 +11225,10 @@ export class HouseScene {
         wt.stageIndex = wt.stages.length - 1;
         wt.completed = true;
       } else {
-        wt.fromPos.copy(this.camera.position);
-        wt.fromTarget.copy(this.controls.target);
+        wt.fromPos.copy(wt.basePos);
+        wt.fromTarget.copy(wt.baseTarget);
         wt.fromDoorOpen = wt.currentDoorOpen;
-        wt.stageStarted = now;
+        wt.stageElapsedMs = 0;
       }
     }
     this.emitWalkthroughState();

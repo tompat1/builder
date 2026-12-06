@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import * as THREE from 'three';
 import {
+  DEFAULT_WALKTHROUGH_SETTINGS,
+  applyWalkthroughCameraModifiers,
   buildWalkthroughStages,
-  easeInOutCubic
+  clampWalkthroughSettings,
+  easeInOutCubic,
+  effectiveWalkthroughFov
 } from '../src/three-engine/walkthroughTour.ts';
 
 test('buildWalkthroughStages opens the door, flies inside, visits placed ground rooms, and ascends to the loft', () => {
@@ -75,6 +80,50 @@ test('Door-click walkthrough is wired end-to-end in HouseScene and HouseCanvas',
   assert.match(scene, /this\.doorRigs\.set\(/);
   assert.match(scene, /this\.stepWalkthrough\(\)/);
   assert.match(canvas, /id="door-walkthrough-hud"/);
+  assert.match(canvas, /id="door-walkthrough-settings"/);
+  assert.match(canvas, /store\.setIsFullscreen\(true\)/);
   assert.match(canvas, /engine\?\.startDoorWalkthrough\(slotId\)/);
   assert.match(canvas, /engine\?\.exitWalkthrough\(\)/);
+});
+
+test('walkthrough settings clamp bounds, widen interior FOV, apply camera level, and pull back in zoom-out mode', () => {
+  const clamped = clampWalkthroughSettings({
+    speed: 9,
+    fov: 120,
+    eyeLevelOffset: -2,
+    zoomOutMode: true
+  });
+  assert.equal(clamped.speed, 2.5);
+  assert.equal(clamped.fov, 92);
+  assert.equal(clamped.eyeLevelOffset, -0.3);
+  assert.equal(clamped.zoomOutMode, true);
+
+  // Exterior approach stays at 45°; interior uses wide-angle FOV (+12° in zoom-out mode, capped at 96°)
+  assert.equal(effectiveWalkthroughFov(DEFAULT_WALKTHROUGH_SETTINGS, false, 45), 45);
+  assert.equal(effectiveWalkthroughFov(DEFAULT_WALKTHROUGH_SETTINGS, true, 45), 74);
+  assert.equal(
+    effectiveWalkthroughFov({ ...DEFAULT_WALKTHROUGH_SETTINGS, zoomOutMode: true }, true, 45),
+    86
+  );
+
+  // Camera level shifts Y and zoom-out pulls camera back along view ray
+  const base = new THREE.Vector3(0, 1.62, 1.5);
+  const lookAt = new THREE.Vector3(0, 1.5, -1.0);
+  const high = applyWalkthroughCameraModifiers(
+    base,
+    lookAt,
+    { ...DEFAULT_WALKTHROUGH_SETTINGS, eyeLevelOffset: 0.35, zoomOutMode: false },
+    true,
+    4.5
+  );
+  assert.ok(Math.abs(high.y - 1.97) < 1e-4);
+
+  const zoomed = applyWalkthroughCameraModifiers(
+    base,
+    lookAt,
+    { ...DEFAULT_WALKTHROUGH_SETTINGS, zoomOutMode: true },
+    true,
+    4.5
+  );
+  assert.ok(zoomed.z > base.z + 0.7, 'Zoom-out mode pulls camera back from lookAt target');
 });

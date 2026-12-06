@@ -31,16 +31,87 @@ export interface WalkthroughStage {
   lookAt: THREE.Vector3;
 }
 
+export interface WalkthroughSettings {
+  /** Playback speed multiplier (0.4 .. 2.5, default 1.0) */
+  speed: number;
+  /** Interior wide-angle camera FOV in degrees (55 .. 92, default 74) */
+  fov: number;
+  /** Camera vertical level offset in metres (-0.3 .. +0.45, default 0) */
+  eyeLevelOffset: number;
+  /** Zoom-out overview mode: widens FOV and pulls camera back slightly */
+  zoomOutMode: boolean;
+}
+
+export const DEFAULT_WALKTHROUGH_SETTINGS: WalkthroughSettings = {
+  speed: 1,
+  fov: 74,
+  eyeLevelOffset: 0,
+  zoomOutMode: false
+};
+
+export function clampWalkthroughSettings(
+  patch: Partial<WalkthroughSettings>,
+  base: WalkthroughSettings = DEFAULT_WALKTHROUGH_SETTINGS
+): WalkthroughSettings {
+  const speed = typeof patch.speed === 'number' && Number.isFinite(patch.speed)
+    ? Math.min(2.5, Math.max(0.4, Math.round(patch.speed * 100) / 100))
+    : base.speed;
+  const fov = typeof patch.fov === 'number' && Number.isFinite(patch.fov)
+    ? Math.min(92, Math.max(55, Math.round(patch.fov)))
+    : base.fov;
+  const eyeLevelOffset = typeof patch.eyeLevelOffset === 'number' && Number.isFinite(patch.eyeLevelOffset)
+    ? Math.min(0.45, Math.max(-0.3, Math.round(patch.eyeLevelOffset * 100) / 100))
+    : base.eyeLevelOffset;
+  const zoomOutMode = typeof patch.zoomOutMode === 'boolean'
+    ? patch.zoomOutMode
+    : base.zoomOutMode;
+  return { speed, fov, eyeLevelOffset, zoomOutMode };
+}
+
+export function effectiveWalkthroughFov(
+  settings: WalkthroughSettings,
+  enteredInterior: boolean,
+  baseFov = 45
+): number {
+  if (!enteredInterior) return baseFov;
+  return settings.zoomOutMode ? Math.min(96, settings.fov + 12) : settings.fov;
+}
+
+export function applyWalkthroughCameraModifiers(
+  basePos: THREE.Vector3,
+  lookAt: THREE.Vector3,
+  settings: WalkthroughSettings,
+  enteredInterior: boolean,
+  maxCeilingY: number
+): THREE.Vector3 {
+  const out = basePos.clone();
+  if (!enteredInterior) return out;
+
+  out.y = Math.min(Math.max(0.75, out.y + settings.eyeLevelOffset), Math.max(1.4, maxCeilingY - 0.35));
+
+  if (settings.zoomOutMode) {
+    const back = out.clone().sub(lookAt);
+    if (back.lengthSq() > 1e-4) {
+      back.normalize();
+      out.addScaledVector(back, 0.85);
+      out.y = Math.min(Math.max(0.75, out.y), Math.max(1.4, maxCeilingY - 0.35));
+    }
+  }
+  return out;
+}
+
 export interface WalkthroughState {
   active: boolean;
   paused: boolean;
   completed: boolean;
+  enteredInterior: boolean;
   stageIndex: number;
   stageCount: number;
   stageId: string;
   labelKey: string;
   roomType?: string;
   progress: number;
+  settings: WalkthroughSettings;
 }
 
 function clampInside(

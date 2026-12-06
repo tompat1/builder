@@ -218,11 +218,11 @@
       <div
         v-if="walkthroughState.active"
         id="door-walkthrough-hud"
-        class="pointer-events-auto absolute bottom-24 left-1/2 z-40 flex w-[min(92vw,420px)] -translate-x-1/2 flex-col gap-2 rounded-2xl border border-slate-700/60 bg-slate-950/95 px-4 py-3 text-white shadow-2xl md:bottom-8"
+        class="pointer-events-auto absolute bottom-20 left-1/2 z-40 flex w-[min(94vw,480px)] -translate-x-1/2 flex-col gap-2.5 rounded-2xl border border-slate-700/60 bg-slate-950/95 px-4 py-3 text-white shadow-2xl md:bottom-7"
         role="region"
         :aria-label="t('walkthrough.title')"
       >
-        <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center justify-between gap-2.5">
           <div class="min-w-0">
             <p class="text-[10px] font-bold uppercase tracking-wider text-orange-400">
               {{ t('walkthrough.title') }}
@@ -233,10 +233,27 @@
           </div>
           <div class="flex shrink-0 items-center gap-1.5">
             <button
+              id="btn-walkthrough-settings"
+              type="button"
+              class="flex h-9 w-9 items-center justify-center rounded-xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+              :class="showWalkthroughSettings ? 'bg-white text-slate-950' : 'bg-white/10 text-white hover:bg-white/20'"
+              :aria-expanded="showWalkthroughSettings"
+              :aria-label="t('walkthrough.settings')"
+              :title="t('walkthrough.settings')"
+              @click="showWalkthroughSettings = !showWalkthroughSettings"
+            >
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
+                <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
+                <line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>
+                <line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>
+              </svg>
+            </button>
+            <button
               v-if="!walkthroughState.completed"
               id="btn-walkthrough-pause"
               type="button"
-              class="flex h-9 items-center justify-center rounded-xl bg-white/10 px-3 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+              class="flex h-9 items-center justify-center rounded-xl bg-white/10 px-2.5 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
               @click="engine?.toggleWalkthroughPause()"
             >
               {{ walkthroughState.paused ? t('walkthrough.resume') : t('walkthrough.pause') }}
@@ -244,7 +261,7 @@
             <button
               id="btn-walkthrough-replay"
               type="button"
-              class="flex h-9 items-center justify-center rounded-xl bg-white/10 px-3 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+              class="flex h-9 items-center justify-center rounded-xl bg-white/10 px-2.5 text-xs font-bold text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
               @click="engine?.replayWalkthrough()"
             >
               {{ t('walkthrough.replay') }}
@@ -259,11 +276,99 @@
             </button>
           </div>
         </div>
+
         <div class="h-1 w-full overflow-hidden rounded-full bg-white/15" aria-hidden="true">
           <div
             class="h-full rounded-full bg-[#FF5A00] transition-all duration-150"
             :style="{ width: `${Math.round(walkthroughState.progress * 100)}%` }"
           ></div>
+        </div>
+
+        <!-- Tour Speed, Camera Angle (FOV), Camera Level & Zoom-Out Controls -->
+        <div
+          v-if="showWalkthroughSettings"
+          id="door-walkthrough-settings"
+          class="grid grid-cols-2 gap-2.5 border-t border-white/10 pt-2.5 text-[11px]"
+        >
+          <!-- Speed -->
+          <div class="space-y-1">
+            <span class="block font-semibold text-slate-300">{{ t('walkthrough.speed') }}</span>
+            <div class="grid grid-cols-4 gap-1 rounded-xl bg-white/10 p-0.5">
+              <button
+                v-for="spd in [0.5, 1, 1.5, 2]"
+                :key="spd"
+                type="button"
+                class="rounded-lg py-1 text-[11px] font-bold tabular-nums transition"
+                :class="walkthroughState.settings.speed === spd ? 'bg-white text-slate-950' : 'text-slate-200 hover:bg-white/10'"
+                @click="updateWalkthroughSettings({ speed: spd })"
+              >
+                {{ spd }}×
+              </button>
+            </div>
+          </div>
+
+          <!-- Wide-Angle FOV -->
+          <div class="space-y-1">
+            <span class="block font-semibold text-slate-300">{{ t('walkthrough.cameraAngle') }}</span>
+            <div class="grid grid-cols-3 gap-1 rounded-xl bg-white/10 p-0.5">
+              <button
+                v-for="opt in [
+                  { fov: 58, key: 'walkthrough.angleNormal' },
+                  { fov: 74, key: 'walkthrough.angleWide' },
+                  { fov: 88, key: 'walkthrough.angleUltra' }
+                ]"
+                :key="opt.fov"
+                type="button"
+                class="rounded-lg py-1 text-[11px] font-bold transition"
+                :class="walkthroughState.settings.fov === opt.fov ? 'bg-white text-slate-950' : 'text-slate-200 hover:bg-white/10'"
+                @click="updateWalkthroughSettings({ fov: opt.fov })"
+              >
+                {{ t(opt.key) }}
+              </button>
+            </div>
+          </div>
+
+          <!-- Camera Level (Eye Height) -->
+          <div class="space-y-1">
+            <span class="block font-semibold text-slate-300">{{ t('walkthrough.cameraLevel') }}</span>
+            <div class="grid grid-cols-3 gap-1 rounded-xl bg-white/10 p-0.5">
+              <button
+                v-for="lvl in [
+                  { offset: -0.25, key: 'walkthrough.levelLow' },
+                  { offset: 0, key: 'walkthrough.levelEye' },
+                  { offset: 0.35, key: 'walkthrough.levelHigh' }
+                ]"
+                :key="lvl.offset"
+                type="button"
+                class="rounded-lg py-1 text-[11px] font-bold transition"
+                :class="walkthroughState.settings.eyeLevelOffset === lvl.offset ? 'bg-white text-slate-950' : 'text-slate-200 hover:bg-white/10'"
+                @click="updateWalkthroughSettings({ eyeLevelOffset: lvl.offset })"
+              >
+                {{ t(lvl.key) }}
+              </button>
+            </div>
+          </div>
+
+          <!-- Zoom-Out Mode -->
+          <div class="space-y-1">
+            <span class="block font-semibold text-slate-300">{{ t('walkthrough.zoomOutMode') }}</span>
+            <button
+              id="btn-walkthrough-zoomout"
+              type="button"
+              role="switch"
+              :aria-checked="walkthroughState.settings.zoomOutMode"
+              class="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition"
+              :class="walkthroughState.settings.zoomOutMode ? 'bg-[#FF5A00] text-white' : 'bg-white/10 text-slate-200 hover:bg-white/20'"
+              @click="updateWalkthroughSettings({ zoomOutMode: !walkthroughState.settings.zoomOutMode })"
+            >
+              <span>{{ walkthroughState.settings.zoomOutMode ? t('walkthrough.zoomOutOn') : t('walkthrough.zoomOutOff') }}</span>
+              <span
+                class="inline-block h-2 w-2 rounded-full"
+                :class="walkthroughState.settings.zoomOutMode ? 'bg-white' : 'bg-slate-400'"
+                aria-hidden="true"
+              ></span>
+            </button>
+          </div>
         </div>
       </div>
     </transition>
@@ -351,7 +456,11 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue';
 import { HouseScene, type FramingHoverItem } from '../three-engine/HouseScene';
-import type { WalkthroughState } from '../three-engine/walkthroughTour';
+import {
+  DEFAULT_WALKTHROUGH_SETTINGS,
+  type WalkthroughSettings,
+  type WalkthroughState
+} from '../three-engine/walkthroughTour';
 import { useConfigStore } from '../store/useConfigStore';
 import { isWidthFallPulpet, type RoofId } from '../store/roof';
 import { noteTargetId, noteVisibleInView } from '../notes/board';
@@ -369,16 +478,24 @@ let engine: HouseScene | null = null;
 let lastLoftRailKey = '';
 const showDragHint = ref(false);
 const compassDial = ref(0);
+const showWalkthroughSettings = ref(true);
+let fullscreenBeforeWalkthrough: boolean | null = null;
 const walkthroughState = ref<WalkthroughState>({
   active: false,
   paused: false,
   completed: false,
+  enteredInterior: false,
   stageIndex: 0,
   stageCount: 0,
   stageId: '',
   labelKey: '',
-  progress: 0
+  progress: 0,
+  settings: { ...DEFAULT_WALKTHROUGH_SETTINGS }
 });
+
+function updateWalkthroughSettings(patch: Partial<WalkthroughSettings>) {
+  engine?.setWalkthroughSettings(patch);
+}
 
 const walkthroughStageLabel = computed(() => {
   const { labelKey, roomType, paused, completed } = walkthroughState.value;
@@ -594,7 +711,22 @@ onMounted(() => {
     };
 
     engine.onWalkthroughState = (state) => {
+      const prevEntered = walkthroughState.value.enteredInterior;
+      const prevActive = walkthroughState.value.active;
       walkthroughState.value = state;
+
+      // Once entering the house, switch automatically to fullscreen
+      if (state.active && state.enteredInterior && !prevEntered) {
+        if (fullscreenBeforeWalkthrough === null) {
+          fullscreenBeforeWalkthrough = store.isFullscreen;
+        }
+        if (!store.isFullscreen) {
+          store.setIsFullscreen(true);
+        }
+      } else if (!state.active && prevActive && fullscreenBeforeWalkthrough !== null) {
+        store.setIsFullscreen(fullscreenBeforeWalkthrough);
+        fullscreenBeforeWalkthrough = null;
+      }
     };
 
     engine.onSlotMove = (fromSlotId, toSlotId) => {
