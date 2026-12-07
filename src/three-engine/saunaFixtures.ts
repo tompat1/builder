@@ -1,0 +1,48 @@
+export interface SaunaBenchSlat {
+  centre: number;
+  depth: number;
+}
+
+export function saunaBenchSlatLayout(
+  innerEdge: number,
+  depth: number,
+  preferredPlankDepth = 0.075,
+  gap = 0.012
+): SaunaBenchSlat[] {
+  const count = Math.max(4, Math.floor((depth + gap) / (preferredPlankDepth + gap)));
+  const plankDepth = (depth - gap * (count - 1)) / count;
+  return Array.from({ length: count }, (_, index) => ({
+    centre: innerEdge + plankDepth / 2 + index * (plankDepth + gap),
+    depth: plankDepth
+  }));
+}
+
+export type SaunaDoorNormal = 'x' | 'z';
+
+export interface SaunaDoorFrameRail {
+  size: [number, number, number];
+  yOffset: number;
+  alongOffset: number;
+}
+
+export function saunaDoorFrameLayout(
+  normal: SaunaDoorNormal,
+  width: number,
+  height: number,
+  railWidth = 0.045,
+  frameDepth = 0.04
+): SaunaDoorFrameRail[] {
+  const verticalSize: [number, number, number] = normal === 'x'
+    ? [frameDepth, height + railWidth * 2, railWidth]
+    : [railWidth, height + railWidth * 2, frameDepth];
+  const horizontalSize: [number, number, number] = normal === 'x'
+    ? [frameDepth, railWidth, width + railWidth * 2]
+    : [width + railWidth * 2, railWidth, frameDepth];
+
+  return [
+    { size: verticalSize, yOffset: 0, alongOffset: -(width + railWidth) / 2 },
+    { size: verticalSize, yOffset: 0, alongOffset: (width + railWidth) / 2 },
+    { size: horizontalSize, yOffset: -(height + railWidth) / 2, alongOffset: 0 },
+    { size: horizontalSize, yOffset: (height + railWidth) / 2, alongOffset: 0 }
+  ];
+}

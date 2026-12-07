@@ -13,6 +13,7 @@ import {
   type SaunaWindowSize,
   SAUNA_DOOR_WALLS
 } from '../outside/terrace';
+import { saunaBenchSlatLayout, saunaDoorFrameLayout } from './saunaFixtures';
 
 export interface TerraceCabinOptions {
   bX: number;
@@ -1028,7 +1029,7 @@ function addSaunaInterior(
     trimMat: THREE.Material;
   }
 ) {
-  const { bW, bD, x0, deckTop, outward, bench, window, door, doorOnRight, topAt, innerMat, metalMat } = spec;
+  const { bW, bD, x0, deckTop, outward, bench, window, door, doorOnRight, topAt, metalMat } = spec;
   const alongWall = bench === 'house' || bench === 'yard';
   const span = (alongWall ? bW : bD) - 0.28;
   const intoLen = alongWall ? bD : bW;
@@ -1036,29 +1037,85 @@ function addSaunaInterior(
     const point = roomPoint(along, into, bench, doorOnRight);
     return { x: x0 + point.u * bW, z: outward * point.v * bD, v: point.v };
   };
-  const benchBox = (into: number, thick: number, long: number, y: number, mat: THREE.Material) => {
-    const at = place(0.5, into);
+
+  const benchMat = new THREE.MeshStandardMaterial({
+    color: '#d6ad78',
+    roughness: 0.68,
+    metalness: 0
+  });
+  const benchEdgeMat = new THREE.MeshStandardMaterial({
+    color: '#bd8955',
+    roughness: 0.72,
+    metalness: 0
+  });
+  const addBenchPart = (
+    along: number,
+    intoMetres: number,
+    width: number,
+    height: number,
+    depth: number,
+    y: number,
+    mat: THREE.Material,
+    tag: string
+  ) => {
+    const at = place(along, intoMetres / intoLen);
     const mesh = new THREE.Mesh(
-      new THREE.BoxGeometry(alongWall ? long : thick, 0.04, alongWall ? thick : long),
+      new THREE.BoxGeometry(alongWall ? width : depth, height, alongWall ? depth : width),
       mat
     );
     mesh.position.set(at.x, y, at.z);
     mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.userData[tag] = true;
     group.add(mesh);
   };
-  benchBox(0.24, 0.46, span, deckTop + 0.86, innerMat);
-  const slatLong = (alongWall ? bW : bD) - 0.32;
-  for (let index = 0; index < 4; index += 1) {
-    const into = 0.16 + (index * 0.09) / intoLen;
-    const at = place(0.5, into);
-    const slat = new THREE.Mesh(
-      new THREE.BoxGeometry(alongWall ? slatLong : 0.07, 0.012, alongWall ? 0.07 : slatLong),
-      spec.trimMat
+  const addBenchTier = (
+    tier: 'upper' | 'lower',
+    innerEdge: number,
+    depth: number,
+    topY: number
+  ) => {
+    const slatLength = span - 0.04;
+
+    for (const slat of saunaBenchSlatLayout(innerEdge, depth)) {
+      addBenchPart(0.5, slat.centre, slatLength, 0.035, slat.depth, topY - 0.0175, benchMat, `saunaBench${tier}Slat`);
+    }
+
+    const outerEdge = innerEdge + depth;
+    addBenchPart(0.5, outerEdge - 0.014, slatLength, 0.1, 0.028, topY - 0.07, benchEdgeMat, `saunaBench${tier}Fascia`);
+
+    const supportHeight = topY - deckTop - 0.055;
+    for (const along of [0.14, 0.86]) {
+      addBenchPart(
+        along,
+        innerEdge + depth * 0.68,
+        0.055,
+        supportHeight,
+        0.055,
+        deckTop + supportHeight / 2,
+        benchEdgeMat,
+        `saunaBench${tier}Support`
+      );
+    }
+  };
+
+  // Two complete slatted tiers replace the old solid placeholder blocks.
+  addBenchTier('upper', 0.1, 0.54, deckTop + 0.9);
+  addBenchTier('lower', 0.7, 0.42, deckTop + 0.49);
+
+  // A ventilated backrest keeps the same plank language as the seat surfaces.
+  for (let index = 0; index < 3; index += 1) {
+    addBenchPart(
+      0.5,
+      0.065,
+      span - 0.08,
+      0.085,
+      0.028,
+      deckTop + 1.12 + index * 0.15,
+      benchMat,
+      'saunaBenchBackrestSlat'
     );
-    slat.position.set(at.x, deckTop + 0.89, at.z);
-    group.add(slat);
   }
-  benchBox(0.42, 0.36, span, deckTop + 0.46, innerMat);
 
   // Window-wall corner opposite the benches — never in the door leaf.
   const heater = saunaHeaterUV({ bench, window, door });
@@ -1113,24 +1170,32 @@ function addDoor(
 ) {
   const height = spec.head - spec.sill;
   const y = (spec.sill + spec.head) / 2;
-  const frameSize: [number, number, number] = spec.normal === 'x'
-    ? [0.04, height + 0.06, spec.width + 0.08]
-    : [spec.width + 0.08, height + 0.06, 0.04];
   const leafSize: [number, number, number] = spec.normal === 'x'
     ? [0.02, height - 0.04, spec.width - 0.04]
     : [spec.width - 0.04, height - 0.04, 0.02];
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(...frameSize), spec.trimMat);
   const leaf = new THREE.Mesh(new THREE.BoxGeometry(...leafSize), spec.leafMat);
+  const frameFace = spec.face + spec.sign * 0.02;
+  const addFrameRail = (size: [number, number, number], yy: number, offset: number) => {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(...size), spec.trimMat);
+    if (spec.normal === 'x') rail.position.set(frameFace, yy, spec.along + offset);
+    else rail.position.set(spec.along + offset, yy, frameFace);
+    rail.castShadow = true;
+    rail.receiveShadow = true;
+    rail.userData.saunaDoorFrameRail = true;
+    group.add(rail);
+  };
+
+  for (const rail of saunaDoorFrameLayout(spec.normal, spec.width, height)) {
+    addFrameRail(rail.size, y + rail.yOffset, rail.alongOffset);
+  }
+
   if (spec.normal === 'x') {
-    frame.position.set(spec.face + spec.sign * 0.02, y, spec.along);
     leaf.position.set(spec.face + spec.sign * 0.035, y + 0.01, spec.along);
   } else {
-    frame.position.set(spec.along, y, spec.face + spec.sign * 0.02);
     leaf.position.set(spec.along, y + 0.01, spec.face + spec.sign * 0.035);
   }
-  frame.castShadow = true;
   leaf.castShadow = !spec.glass;
-  group.add(frame);
+  leaf.userData.saunaDoorLeaf = true;
   group.add(leaf);
 
   if (spec.doorType === 'lervik') {

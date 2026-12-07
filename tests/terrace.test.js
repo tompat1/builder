@@ -13,6 +13,7 @@ import {
   terraceRoofSpec,
   terracesFromLegacy
 } from '../src/outside/terrace.ts';
+import { saunaBenchSlatLayout, saunaDoorFrameLayout } from '../src/three-engine/saunaFixtures.ts';
 
 test('a door deck and a full covered side keep their catalog prices', () => {
   assert.equal(terracePrice({ side: 'front', depth: 1.8, span: 'door', roof: false }), 28400);
@@ -194,6 +195,28 @@ test('a sauna interior turns a quarter at a time and stays one room', () => {
   }
   assert.deepEqual(saunaFacing(0, true), { bench: 'house', window: 'yard', door: 'right' });
   assert.deepEqual(saunaFacing(1, true), { bench: 'left', window: 'right', door: 'house' });
+});
+
+test('a sauna has finished slatted benches and an open door frame', () => {
+  const upperSlats = saunaBenchSlatLayout(0.1, 0.54);
+  const lowerSlats = saunaBenchSlatLayout(0.7, 0.42);
+  assert.ok(upperSlats.length >= 5);
+  assert.ok(lowerSlats.length >= 4);
+
+  for (const slats of [upperSlats, lowerSlats]) {
+    for (let index = 1; index < slats.length; index += 1) {
+      const previousEdge = slats[index - 1].centre + slats[index - 1].depth / 2;
+      const nextEdge = slats[index].centre - slats[index].depth / 2;
+      assert.ok(Math.abs(nextEdge - previousEdge - 0.012) < 1e-9);
+    }
+  }
+
+  // The frame is made from narrow jamb/head pieces, not the former door-sized solid slab.
+  const frameRails = saunaDoorFrameLayout('x', 0.74, 1.9);
+  assert.equal(frameRails.length, 4);
+  for (const rail of frameRails) {
+    assert.ok(rail.size.filter((dimension) => dimension <= 0.05).length >= 2);
+  }
 });
 
 test('sauna heater sits in the window corner opposite the benches, clear of the door', async () => {
