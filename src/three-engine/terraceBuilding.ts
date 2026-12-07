@@ -29,7 +29,7 @@ export interface TerraceCabinOptions {
   /** Drop the yard wall so the room can be seen from the interior view. */
   openFront: boolean;
   /** Door connects directly to a house door opening on the shared wall */
-  houseDoor?: { along: number; width?: number; head?: number } | null;
+  houseDoor?: { along: number; width?: number; head?: number; slotId?: string } | null;
   /** Door model choice for the sauna */
   doorId?: SaunaDoor;
   /** Override which cabin wall gets the primary door. */
@@ -238,7 +238,10 @@ export function addTerraceCabin(group: THREE.Group, options: TerraceCabinOptions
     innerMat,
     trimMat: cornerMat
   });
-  addFloor(group, innerMat, bX, bW, bD, deckTop, outward);
+  const floorGroup = new THREE.Group();
+  if (sauna) floorGroup.userData.saunaWalkFloor = true;
+  addFloor(floorGroup, innerMat, bX, bW, bD, deckTop, outward);
+  group.add(floorGroup);
 
   if (sauna) {
     addSaunaInterior(group, {
@@ -262,7 +265,13 @@ export function addTerraceCabin(group: THREE.Group, options: TerraceCabinOptions
   const isGlass = doorId === 'glass';
   for (const entry of doorOpenings) {
     const doorWall = walls[entry.wall];
-    addDoor(group, {
+    const isConnectedHouseDoor = entry.wall === 'house' && Boolean(houseDoor?.slotId);
+    const doorTargetGroup = isConnectedHouseDoor ? new THREE.Group() : group;
+    if (isConnectedHouseDoor && houseDoor?.slotId) {
+      doorTargetGroup.userData.saunaHouseDoorSlotId = houseDoor.slotId;
+      group.add(doorTargetGroup);
+    }
+    addDoor(doorTargetGroup, {
       normal: doorWall.along === 'z' ? 'x' : 'z',
       face: doorWall.face,
       sign: doorWall.faceSign,

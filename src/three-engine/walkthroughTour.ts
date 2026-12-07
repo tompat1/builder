@@ -368,11 +368,20 @@ export function buildWalkthroughStages(input: WalkthroughPlanInput): Walkthrough
   return stages;
 }
 
+export interface WalkZone {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
 export interface FirstPersonKeyboardMoveInput {
   position: { x: number; y: number; z: number };
   target: { x: number; y: number; z: number };
   shell: { x: number; z: number; widthM: number; depthM: number };
   wallMarginM: number;
+  /** Optional extra walkable interior zones (e.g. an open connected sauna & doorway corridor). */
+  extraWalkZones?: WalkZone[];
   /** +1 = forward (ArrowUp), -1 = backward (ArrowDown), 0 = stationary */
   forwardInput: number;
   /** +1 = turn left / CCW (ArrowLeft), -1 = turn right / CW (ArrowRight), 0 = straight */
@@ -383,11 +392,16 @@ export interface FirstPersonKeyboardMoveInput {
   pivotDistance?: number;
 }
 
+function pointInWalkZone(x: number, z: number, zone: WalkZone): boolean {
+  return x >= zone.minX && x <= zone.maxX && z >= zone.minZ && z <= zone.maxZ;
+}
+
 /**
  * Pure first-person keyboard navigation step for desktop arrow-key walking:
  * - ArrowUp / ArrowDown: move forward / backward along the horizontal look direction
  * - ArrowLeft / ArrowRight: turn left / right in place around the viewer's eye
- * Position stays clamped inside the house shell and preserves current floor/loft eye height.
+ * Position stays clamped inside the house shell (plus any open connected sauna zones)
+ * and preserves current floor/loft eye height.
  */
 export function stepFirstPersonKeyboardMove(input: FirstPersonKeyboardMoveInput): {
   position: THREE.Vector3;
@@ -429,14 +443,35 @@ export function stepFirstPersonKeyboardMove(input: FirstPersonKeyboardMoveInput)
     const step = input.forwardInput * moveSpeed * dt;
     const maxX = Math.max(0.2, input.shell.widthM / 2 - input.wallMarginM);
     const maxZ = Math.max(0.2, input.shell.depthM / 2 - input.wallMarginM);
-    nextX = Math.min(
-      input.shell.x + maxX,
-      Math.max(input.shell.x - maxX, nextX + (dx / horizLen) * step)
-    );
-    nextZ = Math.min(
-      input.shell.z + maxZ,
-      Math.max(input.shell.z - maxZ, nextZ + (dz / horizLen) * step)
-    );
+    const houseZone: WalkZone = {
+      minX: input.shell.x - maxX,
+      maxX: input.shell.x + maxX,
+      minZ: input.shell.z - maxZ,
+      maxZ: input.shell.z + maxZ
+    };
+    const propX = nextX + (dx / horizLen) * step;
+    const propZ = nextZ + (dz / horizLen) * step;
+    const extras = input.extraWalkZones;
+
+    if (!extras || extras.length === 0) {
+      nextX = Math.min(houseZone.maxX, Math.max(houseZone.minX, propX));
+      nextZ = Math.min(houseZone.maxZ, Math.max(houseZone.minZ, propZ));
+    } else {
+      const zones = [houseZone, ...extras];
+      const inAny = (x: number, z: number) => zones.some((zone) => pointInWalkZone(x, z, zone));
+      if (inAny(propX, propZ)) {
+        nextX = propX;
+        nextZ = propZ;
+      } else if (inAny(propX, nextZ)) {
+        nextX = propX;
+      } else if (inAny(nextX, propZ)) {
+        nextZ = propZ;
+      } else {
+        const curZone = zones.find((zone) => pointInWalkZone(nextX, nextZ, zone)) ?? houseZone;
+        nextX = Math.min(curZone.maxX, Math.max(curZone.minX, propX));
+        nextZ = Math.min(curZone.maxZ, Math.max(curZone.minZ, propZ));
+      }
+    }
   }
 
   const nextPos = new THREE.Vector3(nextX, input.position.y, nextZ);

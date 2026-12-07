@@ -82,7 +82,7 @@ test('Door-click walkthrough is wired end-to-end in HouseScene and HouseCanvas',
   assert.match(scene, /public startDoorWalkthrough\(/);
   assert.match(scene, /public exitWalkthrough\(/);
   assert.match(scene, /private doorSlotAt\(/);
-  assert.match(scene, /if \(this\.doorSlotAt\(e\.clientX, e\.clientY\)\)/);
+  assert.match(scene, /const doorSlot = this\.doorSlotAt\(e\.clientX, e\.clientY\)/);
   assert.match(scene, /this\.doorRigs\.set\(/);
   assert.match(scene, /this\.stepWalkthrough\(\)/);
   assert.match(canvas, /id="door-walkthrough-hud"/);
@@ -248,4 +248,45 @@ test('stepFirstPersonKeyboardMove walks forward/backward, turns left/right, and 
   const sceneSrc = readFileSync(new URL('../src/three-engine/HouseScene.ts', import.meta.url), 'utf8');
   assert.match(sceneSrc, /onWalkthroughKeyDown/);
   assert.match(sceneSrc, /stepWalkthroughKeyboard/);
+});
+
+test('open connected sauna door allows walking through the back wall into the sauna and clamps at sauna walls', () => {
+  const shell = { x: 0, z: 0, widthM: 6.0, depthM: 6.6 };
+  const corridorZone = { minX: -0.4, maxX: 0.4, minZ: -3.7, maxZ: -2.6 };
+  const saunaZone = { minX: -1.1, maxX: 1.1, minZ: -5.2, maxZ: -3.4 };
+
+  // Walk forward through the open back-wall doorway into the sauna corridor
+  const throughDoor = stepFirstPersonKeyboardMove({
+    position: { x: 0, y: 1.82, z: -2.95 },
+    target: { x: 0, y: 1.82, z: -2.95 - FIRST_PERSON_PIVOT_M },
+    shell,
+    wallMarginM: 0.3,
+    extraWalkZones: [corridorZone, saunaZone],
+    forwardInput: 1,
+    turnInput: 0,
+    dtSec: 0.05,
+    moveSpeedMps: 2.0
+  });
+  assert.ok(throughDoor.position.z < -3.0, 'Steps past the house back wall through the open sauna doorway');
+
+  // Inside the sauna, walking past the sauna far wall clamps cleanly at saunaZone.minZ
+  const saunaClamp = stepFirstPersonKeyboardMove({
+    position: { x: 0, y: 1.82, z: -5.18 },
+    target: { x: 0, y: 1.82, z: -5.18 - FIRST_PERSON_PIVOT_M },
+    shell,
+    wallMarginM: 0.3,
+    extraWalkZones: [corridorZone, saunaZone],
+    forwardInput: 1,
+    turnInput: 0,
+    dtSec: 0.05,
+    moveSpeedMps: 2.0
+  });
+  assert.ok(saunaClamp.position.z >= saunaZone.minZ - 1e-5);
+
+  const sceneSrc = readFileSync(new URL('../src/three-engine/HouseScene.ts', import.meta.url), 'utf8');
+  const cabinSrc = readFileSync(new URL('../src/three-engine/terraceBuilding.ts', import.meta.url), 'utf8');
+  assert.match(sceneSrc, /toggleSaunaDoor/);
+  assert.match(sceneSrc, /stepSaunaDoors/);
+  assert.match(cabinSrc, /saunaHouseDoorSlotId/);
+  assert.match(cabinSrc, /saunaWalkFloor/);
 });

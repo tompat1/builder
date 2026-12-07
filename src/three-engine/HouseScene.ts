@@ -160,6 +160,7 @@ import {
   computeFirstPersonWalkPose,
   effectiveWalkthroughFov,
   stepFirstPersonKeyboardMove,
+  type WalkZone,
   type WalkthroughRoomInfo,
   type WalkthroughSettings,
   type WalkthroughStage,
@@ -303,6 +304,7 @@ interface OutsideAnchor {
   width: number;
   head: number;
   wall: 'front' | 'back' | 'left' | 'right';
+  slotId?: string;
   itemId?: string;
   cornerSide?: 'left' | 'right' | null;
   panelWidth?: number;
@@ -571,6 +573,17 @@ export class HouseScene {
   private walkClickDown: { x: number; y: number } | null = null;
   private navKeys = new Set<'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'>();
   private lastNavStepNow = 0;
+  private saunaDoors = new Map<string, {
+    slotId: string;
+    openAmount: number;
+    targetOpen: number;
+    lastStepNow: number;
+    saunaDoorGroup: THREE.Group | null;
+    saunaFloorGroup: THREE.Object3D | null;
+    floorY: number;
+    walkZone: WalkZone;
+    corridorZone: WalkZone;
+  }>();
   private walkFlight: {
     fromPos: THREE.Vector3;
     toPos: THREE.Vector3;
@@ -1776,7 +1789,12 @@ export class HouseScene {
         && this.walkthrough.enteredInterior
         && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6
       ) {
-        if (this.doorSlotAt(e.clientX, e.clientY)) {
+        const doorSlot = this.doorSlotAt(e.clientX, e.clientY);
+        if (doorSlot) {
+          if (this.saunaDoors.has(doorSlot)) {
+            this.toggleSaunaDoor(doorSlot);
+            return;
+          }
           this.exitWalkthrough();
           return;
         }
@@ -2226,6 +2244,7 @@ export class HouseScene {
     this.framingPickCandidates = null;
     this.lastSlotScreenPos = null;
     this.doorRigs.clear();
+    this.saunaDoors.clear();
     this.updateFramingHoverBox(null);
     this.onFramingItemHover?.(null);
     // Dispose and clear groups to avoid leaking GPU geometries, materials, and uncached textures
@@ -4732,6 +4751,7 @@ export class HouseScene {
           width: opening.winW,
           head: opening.head,
           wall,
+          slotId: `${wall}-${i}`,
           itemId: slot.itemId,
           cornerSide: cornerSide === 'both' ? null : cornerSide,
           panelWidth
@@ -5043,7 +5063,7 @@ export class HouseScene {
     });
     const { hasAddition } = layout;
     let cabinSlot = layout.cabin;
-    let houseDoorSpec: { along: number; width?: number; head?: number } | null = null;
+    let houseDoorSpec: { along: number; width?: number; head?: number; slotId?: string } | null = null;
 
     if (cabinSlot && terrace.building === 'sauna') {
       const h = this.wallTopM();
@@ -5073,7 +5093,8 @@ export class HouseScene {
           houseDoorSpec = {
             along: matchingDoor.localAlong,
             width: matchingDoor.anchor.width,
-            head: matchingDoor.anchor.head
+            head: matchingDoor.anchor.head,
+            slotId: matchingDoor.anchor.slotId
           };
         }
       }
@@ -5120,6 +5141,66 @@ export class HouseScene {
         houseCornerHex: this.houseCornerHex(),
         houseCasingHex: this.houseCasingHex()
       });
+
+      if (terrace.building === 'sauna' && houseDoorSpec?.slotId) {
+        const slotId = houseDoorSpec.slotId;
+        const shell = this.timberShell();
+        const cosW = Math.cos(door.rotY);
+        const sinW = Math.sin(door.rotY);
+        const localRectToWorldZone = (lx0: number, lx1: number, lz0: number, lz1: number): WalkZone => {
+          const pts = [
+            [lx0, lz0],
+            [lx1, lz1]
+          ].map(([lx, lz]) => ({
+            x: shell.x + door.px + lx * cosW + lz * sinW,
+            z: shell.z + door.pz - lx * sinW + lz * cosW
+          }));
+          return {
+            minX: Math.min(pts[0].x, pts[1].x),
+            maxX: Math.max(pts[0].x, pts[1].x),
+            minZ: Math.min(pts[0].z, pts[1].z),
+            maxZ: Math.max(pts[0].z, pts[1].z)
+          };
+        };
+
+        const inset = 0.24;
+        const walkZone = localRectToWorldZone(
+          cabinSlot.bX - cabinSlot.bW / 2 + inset,
+          cabinSlot.bX + cabinSlot.bW / 2 - inset,
+          outward * 0.14,
+          outward * Math.max(0.4, cabinSlot.bD - inset)
+        );
+        const halfDoor = Math.max(0.24, (houseDoorSpec.width ?? 0.9) / 2 - 0.12);
+        const corridorZone = localRectToWorldZone(
+          houseDoorSpec.along - halfDoor,
+          houseDoorSpec.along + halfDoor,
+          -outward * (this.exteriorWallThickM() + 0.45),
+          outward * 0.42
+        );
+
+        let saunaDoorGroup: THREE.Group | null = null;
+        let saunaFloorGroup: THREE.Object3D | null = null;
+        for (const child of group.children) {
+          if (child instanceof THREE.Group && child.userData?.saunaHouseDoorSlotId === slotId) {
+            saunaDoorGroup = child;
+          }
+          if (child.userData?.saunaWalkFloor === true) {
+            saunaFloorGroup = child;
+          }
+        }
+
+        this.saunaDoors.set(slotId, {
+          slotId,
+          openAmount: 0,
+          targetOpen: 0,
+          lastStepNow: 0,
+          saunaDoorGroup,
+          saunaFloorGroup,
+          floorY: deckTop + 0.034,
+          walkZone,
+          corridorZone
+        });
+      }
     }
 
     if (layout.hotTub) {
@@ -11549,6 +11630,12 @@ export class HouseScene {
     this.placeSun();
     this.walkthrough = null;
     this.navKeys.clear();
+    for (const entry of this.saunaDoors.values()) {
+      entry.openAmount = 0;
+      entry.targetOpen = 0;
+      this.applyDoorOpen(entry.slotId, 0);
+      if (entry.saunaDoorGroup) entry.saunaDoorGroup.visible = true;
+    }
     this.emitWalkthroughState();
 
     if (isInsideShell) {
@@ -11606,11 +11693,18 @@ export class HouseScene {
     y: number;
     z: number;
     markerY?: number;
+    inSauna?: boolean;
   } | null {
     if (!this.rayFromScreen(clientX, clientY)) return null;
     const targets: THREE.Object3D[] = [this.foundationGroup];
     if (this.loftGroup.visible) targets.push(this.loftGroup);
     if (this.interiorGroup.visible) targets.push(this.interiorGroup);
+    const openSaunas = Array.from(this.saunaDoors.values()).filter(
+      (entry) => entry.openAmount > 0.45 && entry.saunaFloorGroup
+    );
+    for (const entry of openSaunas) {
+      if (entry.saunaFloorGroup) targets.push(entry.saunaFloorGroup);
+    }
     const hits = this.raycaster.intersectObjects(targets, true);
     const shell = this.timberShell();
     const wallMargin = Math.max(0.2, this.exteriorWallThickM() + 0.06);
@@ -11626,8 +11720,33 @@ export class HouseScene {
       return false;
     };
 
+    const matchingSaunaFor = (obj: THREE.Object3D) => {
+      for (const entry of openSaunas) {
+        let cur: THREE.Object3D | null = obj;
+        while (cur) {
+          if (cur === entry.saunaFloorGroup) return entry;
+          cur = cur.parent;
+        }
+      }
+      return null;
+    };
+
     for (const hit of hits) {
       if (!this.hitIsVisible(hit)) continue;
+
+      const saunaEntry = matchingSaunaFor(hit.object);
+      if (saunaEntry) {
+        const z = saunaEntry.walkZone;
+        const sx = Math.min(z.maxX, Math.max(z.minX, hit.point.x));
+        const sz = Math.min(z.maxZ, Math.max(z.minZ, hit.point.z));
+        return {
+          x: sx,
+          y: saunaEntry.floorY,
+          z: sz,
+          markerY: saunaEntry.floorY + 0.01,
+          inSauna: true
+        };
+      }
 
       if (this.currentConfig.hasLoft && isInsideLoftGroup(hit.object)) {
         const loftWalkY = loftJoistTop(this.wallTopM()) + LOFT_FLOORBOARD;
@@ -11712,8 +11831,8 @@ export class HouseScene {
     this.requestRender();
   }
 
-  /** Walk smoothly at human eye height to a clicked interior floor or loft spot. */
-  private walkToFloorPoint(point: { x: number; y: number; z: number }) {
+  /** Walk smoothly at human eye height to a clicked interior floor, loft, or open sauna spot. */
+  private walkToFloorPoint(point: { x: number; y: number; z: number; inSauna?: boolean }) {
     const wt = this.walkthrough;
     if (!wt || !wt.active) return;
 
@@ -11726,7 +11845,7 @@ export class HouseScene {
     const shell = this.timberShell();
     const wallTop = this.wallTopM();
     const loftWalkY = this.currentConfig.hasLoft ? loftJoistTop(wallTop) + LOFT_FLOORBOARD : null;
-    const isLoftTarget = loftWalkY != null && point.y >= loftWalkY - 0.35;
+    const isLoftTarget = !point.inSauna && loftWalkY != null && point.y >= loftWalkY - 0.35;
     let ceilingYAtPoint: number | null = null;
     if (isLoftTarget && loftWalkY != null) {
       if (this.roofFallsAlongWidth()) {
@@ -11738,22 +11857,40 @@ export class HouseScene {
     const currentLookDir = new THREE.Vector3();
     this.camera.getWorldDirection(currentLookDir);
 
-    const pose = computeFirstPersonWalkPose({
-      clickedPoint: point,
-      currentPos: this.camera.position,
-      currentLookDir,
-      shell: {
-        x: shell.x,
-        z: shell.z,
-        widthM: shell.widthM,
-        depthM: shell.depthM,
-        heightM: wt.shellHeightM
-      },
-      interiorFloorY: INTERIOR_FLOOR_TOP,
-      loftWalkY,
-      eyeLevelOffset: this.walkthroughSettings.eyeLevelOffset,
-      ceilingYAtPoint
-    });
+    let pose: { position: THREE.Vector3; target: THREE.Vector3 };
+    if (point.inSauna) {
+      const eyeY = point.y + 1.52 + this.walkthroughSettings.eyeLevelOffset;
+      const moveDir = new THREE.Vector3(
+        point.x - this.camera.position.x,
+        0,
+        point.z - this.camera.position.z
+      );
+      if (moveDir.lengthSq() < 0.04) {
+        moveDir.set(currentLookDir.x, 0, currentLookDir.z);
+      }
+      if (moveDir.lengthSq() < 1e-4) moveDir.set(0, 0, -1);
+      moveDir.normalize();
+      const position = new THREE.Vector3(point.x, eyeY, point.z);
+      const target = position.clone().addScaledVector(moveDir, FIRST_PERSON_PIVOT_M);
+      pose = { position, target };
+    } else {
+      pose = computeFirstPersonWalkPose({
+        clickedPoint: point,
+        currentPos: this.camera.position,
+        currentLookDir,
+        shell: {
+          x: shell.x,
+          z: shell.z,
+          widthM: shell.widthM,
+          depthM: shell.depthM,
+          heightM: wt.shellHeightM
+        },
+        interiorFloorY: INTERIOR_FLOOR_TOP,
+        loftWalkY,
+        eyeLevelOffset: this.walkthroughSettings.eyeLevelOffset,
+        ceilingYAtPoint
+      });
+    }
 
     this.controls.minDistance = 0.05;
     this.controls.maxDistance = 0.15;
@@ -11858,6 +11995,42 @@ export class HouseScene {
     this.navKeys.clear();
   };
 
+  private toggleSaunaDoor(slotId: string) {
+    const entry = this.saunaDoors.get(slotId);
+    if (!entry) return;
+    entry.targetOpen = entry.targetOpen > 0.5 ? 0 : 0.92;
+    entry.lastStepNow = performance.now();
+    this.requestRender();
+  }
+
+  private hasAnimatingSaunaDoor(): boolean {
+    for (const entry of this.saunaDoors.values()) {
+      if (Math.abs(entry.openAmount - entry.targetOpen) > 0.005) return true;
+    }
+    return false;
+  }
+
+  private stepSaunaDoors() {
+    const now = performance.now();
+    for (const entry of this.saunaDoors.values()) {
+      const diff = entry.targetOpen - entry.openAmount;
+      if (Math.abs(diff) <= 0.005) {
+        if (entry.openAmount !== entry.targetOpen) {
+          entry.openAmount = entry.targetOpen;
+          this.applyDoorOpen(entry.slotId, entry.openAmount);
+          if (entry.saunaDoorGroup) entry.saunaDoorGroup.visible = entry.openAmount < 0.08;
+        }
+        continue;
+      }
+      const dt = entry.lastStepNow > 0 ? Math.min(0.05, Math.max(0.008, (now - entry.lastStepNow) / 1000)) : 1 / 60;
+      entry.lastStepNow = now;
+      const step = Math.sign(diff) * Math.min(Math.abs(diff), dt * 1.75);
+      entry.openAmount += step;
+      this.applyDoorOpen(entry.slotId, entry.openAmount);
+      if (entry.saunaDoorGroup) entry.saunaDoorGroup.visible = entry.openAmount < 0.08;
+    }
+  }
+
   private stepWalkthroughKeyboard() {
     const wt = this.walkthrough;
     if (!wt || !wt.active || !wt.enteredInterior || this.navKeys.size === 0) return;
@@ -11872,11 +12045,18 @@ export class HouseScene {
 
     const shell = this.timberShell();
     const wallMarginM = Math.max(0.24, this.exteriorWallThickM() + 0.1);
+    const extraWalkZones: WalkZone[] = [];
+    for (const entry of this.saunaDoors.values()) {
+      if (entry.openAmount > 0.45) {
+        extraWalkZones.push(entry.corridorZone, entry.walkZone);
+      }
+    }
     const next = stepFirstPersonKeyboardMove({
       position: this.camera.position,
       target: this.controls.target,
       shell,
       wallMarginM,
+      extraWalkZones,
       forwardInput,
       turnInput,
       dtSec,
@@ -12420,8 +12600,9 @@ export class HouseScene {
     const keyboardWalking = Boolean(
       this.walkthrough?.active && this.walkthrough.enteredInterior && this.navKeys.size > 0
     );
+    const saunaDoorMoving = this.hasAnimatingSaunaDoor();
     const animating = Boolean(
-      this.cameraFlight || this.ghostFlight || this.shellFlight || walkthroughRunning || this.walkFlight || keyboardWalking
+      this.cameraFlight || this.ghostFlight || this.shellFlight || walkthroughRunning || this.walkFlight || keyboardWalking || saunaDoorMoving
     );
     const activeInteraction = Boolean(
       this.draggingRoom || this.draggingSlot || this.draggingFixture || this.measuring
@@ -12434,6 +12615,7 @@ export class HouseScene {
     this.needsRender = false;
     this.stepWalkthrough();
     this.stepWalkFlight();
+    this.stepSaunaDoors();
     this.stepWalkthroughKeyboard();
     this.stepCameraFlight();
     this.stepGhost();
