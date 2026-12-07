@@ -705,6 +705,7 @@ onMounted(() => {
       roofType: store.activeRoof as RoofId,
       roofCovering: store.roofCovering,
       hasLoft: store.hasLoft,
+      stageWalkthroughHome: !['size-sauna', 'size-shed', 'size-garage'].includes(store.selectedSizeId),
       loftCount: store.loftCount,
       loftPlacement: store.loftPlacement,
       loftAreaSqMeters: store.selectedLoftSize,
@@ -1119,6 +1120,7 @@ watch(
   ([id, width, depth, height]) => {
     engine?.updateConfig({
       concreteBase: id === 'size-paabyggnad',
+      stageWalkthroughHome: !['size-sauna', 'size-shed', 'size-garage'].includes(id),
       concreteWidthMm: width,
       concreteDepthMm: depth,
       concreteHeightMm: height,

@@ -135,6 +135,8 @@ import {
   type CornerSide
 } from './windowFit';
 import { fitRoom, innerHalf, roomFootprint, roomWallRuns, shellSides, SHELL_TOUCH, bedroomBedPlacement, type RoomBox, type ShellSides, type RoomBounds } from './roomWalls';
+import { bathroomTileModel, bedModel, coffeeTableModel, kitchenModel, rugModel, seatingModel, showerModel, toiletModel, vanityModel } from './interiorFurnishings';
+import { findWallFurniture, type FurniturePlacement } from './furnishingLayout';
 import {
   CONCRETE_WALL_THICK_M,
   concreteCrownHeightM,
@@ -211,6 +213,7 @@ export interface SceneConfig {
   roofType: RoofId;
   roofCovering: RoofCovering;
   hasLoft: boolean;
+  stageWalkthroughHome?: boolean;
   loftPlacement?: LoftPlacement;
   loftAreaSqMeters?: number;
   hasLoftStair?: boolean;
@@ -356,6 +359,7 @@ export class HouseScene {
   private trussesGroup: THREE.Group;
   private dimensionsGroup: THREE.Group;
   private interiorGroup: THREE.Group;
+  private readonly walkthroughFurniture = new THREE.Group();
   private activeFramingMat = new THREE.MeshStandardMaterial({
     color: '#f59e0b',
     emissive: '#b45309',
@@ -645,6 +649,7 @@ export class HouseScene {
       ),
       roofCovering: initialConfig?.roofCovering ?? 'felt',
       hasLoft: initialConfig?.hasLoft ?? false,
+      stageWalkthroughHome: initialConfig?.stageWalkthroughHome ?? true,
       loftPlacement: initialConfig?.loftPlacement ?? 'vanster',
       loftAreaSqMeters: initialConfig?.loftAreaSqMeters ?? 10.95,
       hasLoftStair: initialConfig?.hasLoftStair ?? true,
@@ -754,6 +759,8 @@ export class HouseScene {
     this.houseGroup.add(this.loftGroup);
     this.houseGroup.add(this.interiorDimensionsGroup);
     this.houseGroup.add(this.interiorGroup);
+    this.walkthroughFurniture.visible = false;
+    this.houseGroup.add(this.walkthroughFurniture);
     this.scene.add(this.houseGroup);
     this.scene.add(this.concreteGroup);
     this.scene.add(this.dimensionsGroup);
@@ -2003,6 +2010,7 @@ export class HouseScene {
           wallMesh.position.copy(p1).lerp(p2, 0.5);
           wallMesh.position.y = 1.2;
           wallMesh.lookAt(p2.x, 1.2, p2.z);
+          wallMesh.userData.type = 'interior_wall';
           this.interiorGroup.add(wallMesh);
           setInteriorLightingLayer(wallMesh);
         }
@@ -2962,6 +2970,7 @@ export class HouseScene {
       mesh.userData.outsideAddition = true;
       mesh.userData.framingNameSv = 'Befintlig betongmellanvägg';
       mesh.userData.framingNameEn = 'Existing Concrete Partition Wall';
+      mesh.userData.interiorPartition = true;
       mesh.userData.dimension = `${this.currentConfig.concreteHeightMm ?? 2500} mm · Massiv betong`;
       this.concreteGroup.add(mesh);
     };
@@ -8753,6 +8762,7 @@ export class HouseScene {
         floorMesh.position.set(x, loftElev + floorboardThick / 2, z);
         floorMesh.receiveShadow = true;
         floorMesh.castShadow = true;
+        floorMesh.userData.loftFloorPanel = true;
         sectionGroup.add(floorMesh);
       };
 
@@ -10195,6 +10205,137 @@ export class HouseScene {
     }
   }
 
+  private walkthroughDoorClearances(depth = 1.38): RoomBounds[] {
+    return Array.from(this.doorRigs.values(), (rig) => {
+      rig.parent.updateWorldMatrix(true, false);
+      const door = this.houseGroup.worldToLocal(rig.localCenter.clone().applyMatrix4(rig.parent.matrixWorld));
+      const normal = new THREE.Vector3(0, 0, 1).transformDirection(rig.parent.matrixWorld);
+      const insideX = door.x - normal.x * depth;
+      const insideZ = door.z - normal.z * depth;
+      const half = rig.doorWidth / 2 + 0.13;
+      const marginX = Math.abs(normal.z) * half;
+      const marginZ = Math.abs(normal.x) * half;
+      return {
+        minX: Math.min(door.x, insideX) - marginX, maxX: Math.max(door.x, insideX) + marginX,
+        minZ: Math.min(door.z, insideZ) - marginZ, maxZ: Math.max(door.z, insideZ) + marginZ
+      };
+    });
+  }
+
+  private openingAboveFurniture(placement: FurniturePlacement, x = 0, z = 0) {
+    const shell = this.timberShell();
+    const { wall, footprint } = placement;
+    const side = wall === 'left' || wall === 'right';
+    const start = side ? footprint.minZ + z : footprint.minX + x;
+    const end = side ? footprint.maxZ + z : footprint.maxX + x;
+    return this.wallOpenings(wall, shell.widthM, shell.depthM, this.wallTopM(), INTERIOR_FLOOR_TOP)
+      .some((opening) => opening.sill < 2.25 && opening.head > 0.75
+        && opening.x + opening.winW / 2 > start && opening.x - opening.winW / 2 < end);
+  }
+
+  private stageWalkthroughFurniture() {
+    disposeGroupChildren(this.walkthroughFurniture);
+    this.walkthroughFurniture.visible = false;
+    if (!this.currentConfig.stageWalkthroughHome) return {};
+
+    this.houseGroup.updateWorldMatrix(true, true);
+    const inverse = this.houseGroup.matrixWorld.clone().invert();
+    const localBox = (object: THREE.Object3D) => new THREE.Box3().setFromObject(object).applyMatrix4(inverse);
+    const rooms = this.interiorGroup.children.filter((child) => child.userData.type === 'room_zone');
+    const roomBounds = (room: THREE.Object3D): RoomBounds => ({
+      minX: room.position.x - Number(room.userData.w) / 2 - 0.04,
+      maxX: room.position.x + Number(room.userData.w) / 2 + 0.04,
+      minZ: room.position.z - Number(room.userData.d) / 2 - 0.04,
+      maxZ: room.position.z + Number(room.userData.d) / 2 + 0.04
+    });
+    const obstacles = this.walkthroughDoorClearances();
+    const boxBounds = (box: THREE.Box3, margin = 0): RoomBounds => ({
+      minX: box.min.x - margin, maxX: box.max.x + margin, minZ: box.min.z - margin, maxZ: box.max.z + margin
+    });
+    obstacles.push(...rooms.filter((room) => !isLoftRoom(room.position.y)).map(roomBounds));
+    for (const child of this.interiorGroup.children) {
+      if (child.userData.type === 'utility_core' || child.userData.type === 'interior_wall') obstacles.push(boxBounds(localBox(child), 0.08));
+    }
+    for (const child of this.concreteGroup.children) {
+      if (child.userData.interiorPartition) obstacles.push(boxBounds(localBox(child), 0.08));
+    }
+    const loftPanels: THREE.Box3[] = [];
+    this.loftGroup.traverse((child) => {
+      if (child.userData.type === 'staircase') obstacles.push(boxBounds(localBox(child), 0.22));
+      if (child.userData.loftFloorPanel) loftPanels.push(localBox(child));
+    });
+    const shell = this.timberShell();
+    const concrete = this.currentConfig.concreteBase && !this.concreteFoundationOnly();
+    const inset = Math.max(this.exteriorWallThickM(), concrete ? CONCRETE_WALL_THICK_M : 0) + 0.04;
+    const hx = shell.widthM / 2 - inset;
+    const hz = shell.depthM / 2 - inset;
+    const floorBounds = { minX: -hx, maxX: hx, minZ: -hz, maxZ: hz };
+    const place = (model: THREE.Group, placement: FurniturePlacement, y: number) => {
+      model.position.set(placement.x, y, placement.z);
+      model.rotation.y = placement.yaw;
+      this.walkthroughFurniture.add(model);
+      return model.position;
+    };
+
+    if (!rooms.some((room) => room.userData.roomType === 'kitchen')) {
+      const walls = ['back', 'left', 'right', 'front'] as const;
+      for (const width of [2.7, 2.15, 1.55]) {
+        const kitchen = findWallFurniture(floorBounds, obstacles, width, 0.62, 0.72, walls,
+          (placement) => !this.openingAboveFurniture(placement))
+          ?? findWallFurniture(floorBounds, obstacles, width, 0.62, 0.72, walls);
+        if (!kitchen) continue;
+        const underWindow = this.openingAboveFurniture(kitchen);
+        place(kitchenModel(width, 0.59, underWindow ? 1.37 : 2.18, !underWindow), kitchen, INTERIOR_FLOOR_TOP);
+        obstacles.push(kitchen.footprint);
+        break;
+      }
+    }
+
+    const fullLounge = findWallFurniture(floorBounds, obstacles, 2.83, 2.02, 0.43, ['right', 'left', 'back', 'front']);
+    const lounge = fullLounge ?? findWallFurniture(floorBounds, obstacles, 1.67, 1.53, 0.32);
+    let living: THREE.Vector3 | undefined;
+    if (lounge) {
+      const group = new THREE.Group();
+      group.name = 'Furnished living area';
+      const sofa = seatingModel(fullLounge ? 1.83 : 1.61, 0.78);
+      sofa.position.set(fullLounge ? -0.44 : 0, 0, fullLounge ? -0.6 : -0.37);
+      const table = coffeeTableModel();
+      table.position.set(fullLounge ? -0.34 : 0, 0, fullLounge ? 0.53 : 0.49);
+      const rug = rugModel(fullLounge ? 2.72 : 1.62, fullLounge ? 1.9 : 1.49);
+      group.add(sofa, table, rug);
+      if (fullLounge) {
+        const chair = seatingModel(0.74, 0.76, true);
+        chair.position.set(0.87, 0, 0.39);
+        chair.rotation.y = -1.8;
+        group.add(chair);
+      }
+      living = place(group, lounge, INTERIOR_FLOOR_TOP);
+    }
+
+    let loftBed: THREE.Vector3 | undefined;
+    if (!rooms.some((room) => isLoftRoom(room.position.y) && room.userData.roomType === 'bedroom')) {
+      const loftObstacles = rooms.filter((room) => isLoftRoom(room.position.y)).map(roomBounds);
+      const stairOpening = this.loftStairClearInHouse();
+      if (stairOpening) loftObstacles.push(stairOpening);
+      for (const panel of loftPanels) {
+        const bounds = boxBounds(panel, -0.13);
+        const clearance = this.loftCeiling(0, panel.max.y);
+        const hasHeadroom = (bed: FurniturePlacement) => {
+          const { minX, maxX, minZ, maxZ } = bed.footprint;
+          return this.roofFallsAlongWidth()
+            ? Math.min(clearance(minX), clearance(maxX)) >= 0.66
+            : Math.min(clearance(minZ), clearance(maxZ)) >= 0.66;
+        };
+        const bed = findWallFurniture(bounds, loftObstacles, 1.0, 1.92, 0.32, ['back', 'front', 'left', 'right'], hasHeadroom);
+        if (!bed) continue;
+        loftBed = place(bedModel(1, 1.92, 0.6, true), bed, panel.max.y);
+        break;
+      }
+    }
+    setInteriorLightingLayer(this.walkthroughFurniture);
+    return { living, loftBed };
+  }
+
   private createRoomGroup(
     roomType: string,
     w: number,
@@ -10357,60 +10498,56 @@ export class HouseScene {
       this.addLoftCeiling(group, w, loft.z, ceiling, wallMat, edgeMat, widthFallLoft, loft.x ?? 0);
     }
 
-    const edge = (againstShell: boolean) => (againstShell ? 0.08 : wallThick);
-    const fitUp = (height: number, bottom: number, currentY: number) => {
-      if (!ceiling) return { h: height, y: currentY };
-      const samples = widthFallLoft
-        ? [ceiling(-w / 2), ceiling(0), ceiling(w / 2)]
-        : [ceiling(-d / 2), ceiling(0), ceiling(d / 2)];
-      const limit = Math.min(...samples) - 0.06;
-      const h = Math.min(height, Math.max(0.05, limit - bottom));
-      return { h, y: bottom + h / 2 };
+    const height = ceiling ? Math.min(...[-1, 0, 1].map((sign) => ceiling(sign * (widthFallLoft ? w : d) / 2))) - 0.06 : 2.26;
+    const addFixture = (fixture: THREE.Group, x: number, z: number, yaw = 0) => {
+      fixture.position.set(x, 0, z);
+      fixture.rotation.y = yaw;
+      group.add(fixture);
     };
+    const inset = wallThick + 0.025;
+    const roomBounds = { minX: -w / 2 + inset, maxX: w / 2 - inset, minZ: -d / 2 + inset, maxZ: d / 2 - inset };
+    const fixtureDoors: RoomBounds[] = [];
+    if (wallsVisible && doorSide) {
+      const doorBlock = {
+        front: { minX: -0.46, maxX: 0.46, minZ: d / 2 - 0.62, maxZ: d / 2 },
+        back: { minX: -0.46, maxX: 0.46, minZ: -d / 2, maxZ: -d / 2 + 0.62 },
+        left: { minX: -w / 2, maxX: -w / 2 + 0.62, minZ: -0.46, maxZ: 0.46 },
+        right: { minX: w / 2 - 0.62, maxX: w / 2, minZ: -0.46, maxZ: 0.46 }
+      };
+      fixtureDoors.push(doorBlock[doorSide]);
+    }
+    if (place && !loft && (roomType === 'bathroom' || roomType === 'kitchen')) {
+      const x = place.x ?? 0;
+      for (const door of this.walkthroughDoorClearances(0.83)) {
+        fixtureDoors.push({ minX: door.minX - x, maxX: door.maxX - x, minZ: door.minZ - place.z, maxZ: door.maxZ - place.z });
+      }
+    }
     if (roomType === 'bathroom') {
-      const hasBackDoor = this.currentConfig.wallSlots?.['back-2']?.type === 'door' ||
-        Object.values(this.currentConfig.wallSlots ?? {}).some((s) => s.wall === 'back' && s.type === 'door');
-      const showerW = hasBackDoor ? 0.8 : 0.9;
-      const showerD = hasBackDoor ? 0.85 : 0.9;
-      const showerGeo = new THREE.BoxGeometry(showerW, 0.1, showerD);
-      const showerMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1 });
-      const shower = new THREE.Mesh(showerGeo, showerMat);
-      const showerX = -w / 2 + showerW / 2 + edge(open.left);
-      const showerZ = hasBackDoor ? 0 : -d / 2 + 0.45 + edge(open.back);
-      shower.position.set(showerX, 0.05, showerZ);
-      group.add(shower);
-      const glassFit = fitUp(2.0, 0.1, 1.0);
-      const glassGeo = hasBackDoor
-        ? new THREE.BoxGeometry(0.02, glassFit.h, showerD)
-        : new THREE.BoxGeometry(0.9, glassFit.h, 0.02);
-      const glassMat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.4 });
-      const glass = new THREE.Mesh(glassGeo, glassMat);
-      const glassX = hasBackDoor ? showerX + showerW / 2 : showerX;
-      const glassZ = hasBackDoor ? 0 : -d / 2 + 0.9 + edge(open.back);
-      glass.position.set(glassX, glassFit.y, glassZ);
-      group.add(glass);
-
-      const wcFit = fitUp(0.45, 0, 0.225);
-      const wcGeo = new THREE.BoxGeometry(0.4, wcFit.h, 0.5);
-      const wcMat = new THREE.MeshStandardMaterial({ color: 0xffffff });
-      const wc = new THREE.Mesh(wcGeo, wcMat);
-      wc.position.set(w / 2 - 0.4 - edge(open.right), wcFit.y, -d / 2 + 0.25 + edge(open.back));
-      group.add(wc);
-
-      const sinkFit = fitUp(0.15, 0.775, 0.85);
-      const sinkGeo = new THREE.BoxGeometry(0.6, sinkFit.h, 0.4);
-      const sink = new THREE.Mesh(sinkGeo, wcMat);
-      sink.position.set(w / 2 - 0.3 - edge(open.right), sinkFit.y, 0);
-      group.add(sink);
+      addFixture(bathroomTileModel(w - wallThick * 2, d - wallThick * 2), 0, 0);
+      const fixtureSize = Math.min(0.84, w - inset * 2, d - inset * 2);
+      const shower = findWallFurniture(roomBounds, fixtureDoors, fixtureSize, fixtureSize, 0.05, ['left', 'back', 'right', 'front']);
+      if (shower && height >= 1.35) {
+        addFixture(showerModel(fixtureSize, fixtureSize, height), shower.x, shower.z, shower.yaw);
+        fixtureDoors.push(shower.footprint);
+      }
+      const vanity = findWallFurniture(roomBounds, fixtureDoors, 0.57, 0.42, 0.13, ['right', 'back', 'left', 'front']);
+      if (vanity && height >= 1.08) {
+        addFixture(vanityModel(0.56, 0.38, height), vanity.x, vanity.z, vanity.yaw);
+        fixtureDoors.push(vanity.footprint);
+      }
+      const toilet = findWallFurniture(roomBounds, fixtureDoors, 0.43, 0.65, 0.06, ['back', 'right', 'left', 'front']);
+      if (toilet && height >= 0.82) addFixture(toiletModel(), toilet.x, toilet.z, toilet.yaw);
     } else if (roomType === 'kitchen') {
-      const counterFit = fitUp(0.9, 0, 0.45);
-      const counterGeo = new THREE.BoxGeometry(Math.max(0.6, w - edge(open.left) - edge(open.right)), counterFit.h, 0.6);
-      const counterMat = new THREE.MeshStandardMaterial({ color: 0x334155 });
-      const counter = new THREE.Mesh(counterGeo, counterMat);
-      counter.position.set((edge(open.left) - edge(open.right)) / 2, counterFit.y, -d / 2 + 0.3 + edge(open.back));
-      group.add(counter);
+      const depth = Math.min(0.59, Math.min(w, d) * 0.49);
+      for (const width of [Math.min(3.1, w - inset * 2), 1.8, 1.2, 0.7]) {
+        const kitchen = findWallFurniture(roomBounds, fixtureDoors, width, depth + 0.03, 0.06);
+        if (!kitchen || height < 0.9) continue;
+        const wallOnShell = open[kitchen.wall];
+        const underWindow = wallOnShell && this.openingAboveFurniture(kitchen, place?.x, place?.z);
+        addFixture(kitchenModel(width, depth, underWindow ? Math.min(1.38, height) : height, !underWindow && (wallsVisible || wallOnShell)), kitchen.x, kitchen.z, kitchen.yaw);
+        break;
+      }
     } else if (roomType === 'bedroom') {
-      const bedFit = fitUp(0.5, 0, 0.25);
       const { bedW, bedD, bedX, bedZ } = bedroomBedPlacement(
         w,
         d,
@@ -10418,11 +10555,8 @@ export class HouseScene {
         place,
         this.shellLimits()
       );
-      const bedGeo = new THREE.BoxGeometry(bedW, bedFit.h, bedD);
-      const bedMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8 });
-      const bed = new THREE.Mesh(bedGeo, bedMat);
-      bed.position.set(bedX, bedFit.y, bedZ);
-      group.add(bed);
+      const sideways = bedW > bedD;
+      addFixture(bedModel(sideways ? bedD : bedW, sideways ? bedW : bedD, Math.max(0.37, height), Boolean(loft)), bedX, bedZ, sideways ? Math.PI / 2 : 0);
     }
 
     return group;
@@ -11480,6 +11614,7 @@ export class HouseScene {
     const loftWalkY = this.currentConfig.hasLoft ? loftJoistTop(wallTop) + LOFT_FLOORBOARD : null;
     const loftBounds = this.currentConfig.hasLoft ? this.loftLimits() : null;
 
+    const furnished = this.stageWalkthroughFurniture();
     const stages = buildWalkthroughStages({
       doorPos: { x: worldDoorPos.x, y: worldDoorPos.y, z: worldDoorPos.z },
       outwardNormal: { x: outwardNormal.x, y: 0, z: outwardNormal.z },
@@ -11495,6 +11630,11 @@ export class HouseScene {
       loftBounds,
       rooms
     });
+    for (const [id, point] of [['living', furnished.living], ['loft-view', furnished.loftBed]] as const) {
+      if (!point) continue;
+      const stage = stages.find((item) => item.id === id);
+      if (stage) stage.lookAt.set(shell.x + point.x, point.y + 0.49, shell.z + point.z);
+    }
 
     const savedPos = this.walkthrough?.savedPos ?? this.camera.position.clone();
     const savedTarget = this.walkthrough?.savedTarget ?? this.controls.target.clone();
@@ -11629,6 +11769,8 @@ export class HouseScene {
     this.publishInteriorDimensions();
     this.placeSun();
     this.walkthrough = null;
+    this.walkthroughFurniture.visible = false;
+    disposeGroupChildren(this.walkthroughFurniture);
     this.navKeys.clear();
     for (const entry of this.saunaDoors.values()) {
       entry.openAmount = 0;
@@ -12093,6 +12235,7 @@ export class HouseScene {
     // Once entering the house (stage 'enter' or later), engage fullscreen + wide-angle FOV + warm interior bounce light
     if (stage.id !== 'approach' && !wt.enteredInterior) {
       wt.enteredInterior = true;
+      this.walkthroughFurniture.visible = true;
       this.interiorDimensionsGroup.visible = this.showWalkthroughDimensions;
       if (this.interiorFillLight) {
         this.interiorFillLight.color.set(0xfff1dc);
@@ -12703,6 +12846,7 @@ export class HouseScene {
     disposeGroupChildren(this.interiorDimensionsGroup);
     disposeGroupChildren(this.dimensionsGroup);
     disposeGroupChildren(this.interiorGroup);
+    disposeGroupChildren(this.walkthroughFurniture);
     this.groundMesh = null;
     this.groundGrid = null;
     this.renderer.dispose();

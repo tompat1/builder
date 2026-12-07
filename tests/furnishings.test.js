@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { findWallFurniture, furnitureOverlap } from '../src/three-engine/furnishingLayout.ts';
+import { bedModel, kitchenModel, toiletModel } from '../src/three-engine/interiorFurnishings.ts';
+
+test('furniture placement searches past the doorway and keeps a working aisle', () => {
+  const floor = { minX: -2, maxX: 2, minZ: -1.5, maxZ: 1.5 };
+  const door = { minX: -0.5, maxX: 0.5, minZ: -1.5, maxZ: -0.5 };
+  const placement = findWallFurniture(floor, [door], 1.3, 0.6, 0.7, ['back']);
+  assert.ok(placement);
+  assert.equal(placement.wall, 'back');
+  assert.equal(furnitureOverlap(placement.footprint, door), false);
+  assert.ok(placement.footprint.minX >= floor.minX && placement.footprint.maxX <= floor.maxX);
+  assert.equal(findWallFurniture(floor, [door], 2.5, 0.6, 0.7, ['back']), null);
+});
+
+test('an open loft bed respects the stair opening and rotates to fit a side wall', () => {
+  const deck = { minX: 0, maxX: 2.5, minZ: 0, maxZ: 1.45 };
+  const stair = { minX: 0, maxX: 2.5, minZ: 0, maxZ: 0.34 };
+  const placement = findWallFurniture(deck, [stair], 1, 1.8, 0.2, ['back', 'left']);
+  assert.ok(placement);
+  assert.equal(placement.wall, 'left');
+  assert.equal(placement.yaw, Math.PI / 2);
+  assert.equal(furnitureOverlap(placement.footprint, stair), false);
+  assert.equal(findWallFurniture(deck, [stair], 1.2, 1.8, 0.2, ['left']), null);
+});
+
+test('the kitchen sink and toilet have a recessed bowl and the loft bed fits under low headroom', () => {
+  const hitY = (group, x, z) => {
+    group.updateMatrixWorld(true);
+    const ray = new THREE.Raycaster(new THREE.Vector3(x, 2.6, z), new THREE.Vector3(0, -1, 0));
+    return ray.intersectObject(group, true)[0]?.point.y;
+  };
+  const kitchen = kitchenModel(2.7, 0.59, 2.18, false);
+  const sinkX = -2.7 / 2 + 1.5 * (2.7 - 0.59) / 4;
+  assert.ok(hitY(kitchen, sinkX, 0.06) < 0.85);
+  assert.ok(hitY(kitchen, sinkX, 0.27) > 0.9);
+  const toilet = toiletModel();
+  assert.ok(hitY(toilet, 0, 0.09) < 0.3);
+  assert.ok(hitY(toilet, 0.18, 0.09) > 0.39);
+  const bed = new THREE.Box3().setFromObject(bedModel(1, 1.92, 0.6, true));
+  assert.ok(bed.min.y >= -1e-6 && bed.max.y <= 0.6);
+});
