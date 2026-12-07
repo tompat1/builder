@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 
+export type WalkthroughRoomFace = 'front' | 'back' | 'left' | 'right';
+
 export interface WalkthroughRoomInfo {
   id: string;
   type: string;
@@ -8,6 +10,11 @@ export interface WalkthroughRoomInfo {
   z: number;
   w: number;
   d: number;
+  /** Closed face that has the doorway. Absent when the room has no partitions. */
+  doorSide?: WalkthroughRoomFace | null;
+  /** True when that face is the outer shell (no interior partition). */
+  open?: Partial<Record<WalkthroughRoomFace, boolean>>;
+  wallsVisible?: boolean;
 }
 
 export interface WalkthroughPlanInput {
@@ -112,6 +119,89 @@ export interface WalkthroughState {
   roomType?: string;
   progress: number;
   settings: WalkthroughSettings;
+}
+
+const FACE_OUT: Record<WalkthroughRoomFace, { x: number; z: number }> = {
+  front: { x: 0, z: 1 },
+  back: { x: 0, z: -1 },
+  left: { x: -1, z: 0 },
+  right: { x: 1, z: 0 }
+};
+
+/** Wall the living-area camera would be staring at (outward normal toward the house centre). */
+function wallFacingCentre(dirToCenter: THREE.Vector2): WalkthroughRoomFace {
+  if (Math.abs(dirToCenter.x) >= Math.abs(dirToCenter.y)) {
+    return dirToCenter.x >= 0 ? 'right' : 'left';
+  }
+  return dirToCenter.y >= 0 ? 'front' : 'back';
+}
+
+/**
+ * Open rooms (kitchen) stay framed from the living area.
+ * A closed room whose centre-facing wall is blank (bathroom) is shot through its doorway
+ * so the flyby shows the fixtures instead of the partition.
+ */
+function groundRoomShot(
+  room: WalkthroughRoomInfo,
+  shell: WalkthroughPlanInput['shell'],
+  outward: THREE.Vector3
+): { position: THREE.Vector3; lookAt: THREE.Vector3 } {
+  const roomWorldX = shell.x + room.x;
+  const roomWorldZ = shell.z + room.z;
+  const dirToCenter = new THREE.Vector2(shell.x - roomWorldX, shell.z - roomWorldZ);
+  if (dirToCenter.lengthSq() < 0.04) dirToCenter.set(outward.x, outward.z);
+  dirToCenter.normalize();
+
+  const facing = wallFacingCentre(dirToCenter);
+  const facingIsWall = room.wallsVisible !== false && room.open?.[facing] === false;
+  const door = room.doorSide;
+  if (door && facingIsWall && facing !== door) {
+    return doorwayShot(room, shell, door, roomWorldX, roomWorldZ);
+  }
+
+  const standDist = Math.max(1.0, Math.min(2.1, Math.max(room.w, room.d) * 0.65));
+  const camXZ = clampInside(
+    roomWorldX + dirToCenter.x * standDist,
+    roomWorldZ + dirToCenter.y * standDist,
+    shell,
+    0.55
+  );
+  return {
+    position: new THREE.Vector3(camXZ.x, 1.62, camXZ.z),
+    lookAt: new THREE.Vector3(roomWorldX, 1.35, roomWorldZ)
+  };
+}
+
+function doorwayShot(
+  room: WalkthroughRoomInfo,
+  shell: WalkthroughPlanInput['shell'],
+  door: WalkthroughRoomFace,
+  roomWorldX: number,
+  roomWorldZ: number
+): { position: THREE.Vector3; lookAt: THREE.Vector3 } {
+  const out = FACE_OUT[door];
+  const half = door === 'left' || door === 'right' ? room.w / 2 : room.d / 2;
+  const outside = {
+    x: roomWorldX + out.x * (half + 0.95),
+    z: roomWorldZ + out.z * (half + 0.95)
+  };
+  const margin = 0.42;
+  const insideShell = Math.abs(outside.x - shell.x) <= shell.widthM / 2 - margin
+    && Math.abs(outside.z - shell.z) <= shell.depthM / 2 - margin;
+  const cam = insideShell
+    ? outside
+    : {
+      x: roomWorldX + out.x * Math.max(0.2, half - 0.7),
+      z: roomWorldZ + out.z * Math.max(0.2, half - 0.7)
+    };
+  return {
+    position: new THREE.Vector3(cam.x, 1.62, cam.z),
+    lookAt: new THREE.Vector3(
+      roomWorldX - out.x * half * 0.35,
+      1.15,
+      roomWorldZ - out.z * half * 0.35
+    )
+  };
 }
 
 function clampInside(
@@ -271,27 +361,15 @@ export function buildWalkthroughStages(input: WalkthroughPlanInput): Walkthrough
   const groundRooms = rooms.filter((r) => r.y <= 1).slice(0, 4);
   for (let i = 0; i < groundRooms.length; i += 1) {
     const room = groundRooms[i];
-    const roomWorldX = shell.x + room.x;
-    const roomWorldZ = shell.z + room.z;
-    // Stand slightly toward the house center from the room so we see inside it without clipping its walls
-    const dirToCenter = new THREE.Vector2(shell.x - roomWorldX, shell.z - roomWorldZ);
-    if (dirToCenter.lengthSq() < 0.04) dirToCenter.set(n.x, n.z);
-    dirToCenter.normalize();
-    const standDist = Math.max(1.0, Math.min(2.1, Math.max(room.w, room.d) * 0.65));
-    const camXZ = clampInside(
-      roomWorldX + dirToCenter.x * standDist,
-      roomWorldZ + dirToCenter.y * standDist,
-      shell,
-      0.55
-    );
+    const shot = groundRoomShot(room, shell, n);
     stages.push({
       id: `room-${room.id}`,
       labelKey: 'walkthrough.viewingRoom',
       roomType: room.type,
       durationMs: 1900,
       doorOpen: 0.25,
-      position: new THREE.Vector3(camXZ.x, 1.62, camXZ.z),
-      lookAt: new THREE.Vector3(roomWorldX, 1.35, roomWorldZ)
+      position: shot.position,
+      lookAt: shot.lookAt
     });
   }
 

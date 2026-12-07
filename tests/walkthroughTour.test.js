@@ -53,6 +53,37 @@ test('buildWalkthroughStages opens the door, flies inside, visits placed ground 
   assert.equal(stages[stages.length - 1].id, 'complete');
 });
 
+test('an enclosed bathroom is framed through its doorway instead of a blank partition', () => {
+  const stages = buildWalkthroughStages({
+    doorPos: { x: 0, y: 1.3, z: 2.4 },
+    outwardNormal: { x: 0, y: 0, z: 1 },
+    shell: { x: 0, z: 0, widthM: 6, depthM: 5, heightM: 4.2 },
+    hasLoft: false,
+    loftWalkY: null,
+    rooms: [
+      {
+        id: 'bath',
+        type: 'bathroom',
+        x: -1.6,
+        y: 0.3,
+        z: -0.4,
+        w: 1.8,
+        d: 2.0,
+        wallsVisible: true,
+        // Door faces the living room; the wall toward the house centre is solid.
+        doorSide: 'front',
+        open: { front: false, back: false, left: false, right: false }
+      }
+    ]
+  });
+  const bath = stages.find((stage) => stage.id === 'room-bath');
+  assert.ok(bath);
+  const doorZ = -0.4 + 1;
+  assert.ok(bath.position.z > doorZ, 'camera stands outside the bathroom door');
+  assert.ok(Math.abs(bath.position.x - -1.6) < 0.35, 'camera lines up with the doorway, not the blank side wall');
+  assert.ok(bath.lookAt.z < bath.position.z, 'camera looks through the door into the bathroom');
+});
+
 test('buildWalkthroughStages omits loft stages when house has no loft and eases cleanly', () => {
   const stages = buildWalkthroughStages({
     doorPos: { x: 0, y: 1.3, z: 2.0 },

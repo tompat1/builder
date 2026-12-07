@@ -155,6 +155,12 @@ export function fitRoom(box: RoomBox, hx: number, hz: number, bounds?: RoomBound
   return { x, z, w, d };
 }
 
+/** First closed face gets the doorway. Ground rooms prefer the front; loft rooms prefer the stair side. */
+export function roomDoorSide(open: ShellSides, loft = false): keyof ShellSides | undefined {
+  const order = (loft ? ['front', 'back', 'right', 'left'] : ['front', 'right', 'back', 'left']) as (keyof ShellSides)[];
+  return order.find((side) => !open[side]);
+}
+
 export function shellSides(box: RoomBox, hx: number, hz: number): ShellSides {
   return {
     left: box.x - box.w / 2 <= -hx + SHELL_TOUCH,

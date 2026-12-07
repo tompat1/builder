@@ -134,7 +134,7 @@ import {
   windowOpeningChanged,
   type CornerSide
 } from './windowFit';
-import { fitRoom, innerHalf, roomFootprint, roomWallRuns, shellSides, SHELL_TOUCH, bedroomBedPlacement, type RoomBox, type ShellSides, type RoomBounds } from './roomWalls';
+import { fitRoom, innerHalf, roomDoorSide, roomFootprint, roomWallRuns, shellSides, SHELL_TOUCH, bedroomBedPlacement, type RoomBox, type ShellSides, type RoomBounds } from './roomWalls';
 import { bathroomTileModel, bedModel, coffeeTableModel, kitchenModel, rugModel, seatingModel, showerModel, toiletModel, vanityModel } from './interiorFurnishings';
 import { findWallFurniture, type FurniturePlacement } from './furnishingLayout';
 import {
@@ -10410,8 +10410,9 @@ export class HouseScene {
       addPartition(side, doorW, headerH, center, wallBase + height - headerH / 2, fixed, axis);
     };
 
-    const doorOrder = (ceiling ? ['front', 'back', 'right', 'left'] : ['front', 'right', 'back', 'left']) as readonly (keyof ShellSides)[];
-    const doorSide = doorOrder.find((side) => !open[side]);
+    const doorSide = wallsVisible ? roomDoorSide(open, Boolean(ceiling)) : undefined;
+    group.userData.doorSide = doorSide ?? null;
+    group.userData.openSides = { front: open.front, back: open.back, left: open.left, right: open.right };
     const edgeHeight = (localAlong: number) => (ceiling ? ceiling(localAlong) - wallBase : wallH);
     if (wallsVisible && !open.back) {
       const { size, center } = wallRuns.back;
@@ -11607,7 +11608,10 @@ export class HouseScene {
         y: child.position.y,
         z: child.position.z,
         w: Number(child.userData.w ?? 2),
-        d: Number(child.userData.d ?? 2)
+        d: Number(child.userData.d ?? 2),
+        doorSide: child.userData.doorSide ?? null,
+        open: child.userData.openSides,
+        wallsVisible: child.userData.wallsVisible !== false
       }));
 
     const wallTop = this.wallTopM();
