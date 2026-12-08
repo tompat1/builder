@@ -285,7 +285,11 @@ export function bathroomTileModel(width: number, depth: number) {
   return model.finish('Tiled bathroom floor');
 }
 
-export function bedModel(w: number, d: number, height: number, low = false) {
+export function bedModel(rawW: number, rawD: number, height: number, low = false) {
+  // A bed is always longer head-to-foot (d) than wide across the headboard (w),
+  // capped at ~0.82 width-to-length ratio so it never looks like a wide/short slab.
+  const d = Math.max(rawW, rawD);
+  const w = Math.min(Math.min(rawW, rawD), d * 0.82);
   const model = new FurnitureModel();
   const seat = Math.min(low ? 0.32 : 0.51, height * 0.62);
   const base = seat * 0.22;
@@ -303,10 +307,10 @@ export function bedModel(w: number, d: number, height: number, low = false) {
   }
   model.box('linen', [w - 0.016, 0.078, d * 0.68], [0, seat + 0.03, d * 0.141], 0.039);
   model.box('moss', [w - 0.008, 0.051, d * 0.27], [0, seat + 0.088, d * 0.34], 0.025);
-  const pillows = w > 1.15 ? [-w / 4, w / 4] : [0];
+  const pillows = w > 1.25 ? [-w / 4, w / 4] : [0];
   for (const x of pillows) {
-    model.box('linen', [Math.min(0.59, w / pillows.length - 0.07), 0.135, Math.min(0.42, d * 0.24)],
-      [x, seat + 0.058, -d * 0.29], 0.066, [0.11, x < 0 ? 0.045 : -0.045, 0]);
+    model.box('linen', [Math.min(0.56, w / pillows.length - 0.08), 0.135, Math.min(0.42, d * 0.22)],
+      [x, seat + 0.058, -d * 0.31], 0.066, [0.11, x < 0 ? 0.045 : -0.045, 0]);
   }
   return model.finish('Timber bed with linen');
 }

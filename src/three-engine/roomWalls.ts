@@ -203,10 +203,10 @@ export function bedroomBedPlacement(
   const availW = Math.max(0.6, w - (open.left ? wallInset : wallThick) - (open.right ? wallInset : wallThick) - 0.04);
   const availD = Math.max(0.8, d - (open.back ? wallInset : wallThick) - (open.front ? wallInset : wallThick) - 0.04);
 
-  // Standard double bed (1.6m wide x 2.0m deep) or sideways (2.0m wide x 1.4-1.6m deep) if room is wider than deep
-  const sideways = availW >= 2.0 && availD < 2.2;
-  const bedW = sideways ? Math.min(2.0, availW) : Math.min(1.6, availW);
-  const bedD = sideways ? Math.min(1.6, availD) : Math.min(2.0, availD);
+  // Standard Scandinavian double bed (1.6m wide x 2.0m long), turning sideways whenever the room is wider than deep
+  const sideways = availW > availD && availD < 2.15;
+  const bedW = sideways ? Math.min(2.0, availW) : Math.min(1.6, availW, Math.min(2.0, availD) * 0.82);
+  const bedD = sideways ? Math.min(1.6, availD, Math.min(2.0, availW) * 0.82) : Math.min(2.0, availD);
 
   const minX = -w / 2 + bedW / 2 + (open.left ? wallInset : wallThick + 0.02);
   const maxX = w / 2 - bedW / 2 - (open.right ? wallInset : wallThick + 0.02);

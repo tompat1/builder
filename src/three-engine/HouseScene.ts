@@ -2389,6 +2389,7 @@ export class HouseScene {
     disposeGroupChildren(this.trussesGroup);
     disposeGroupChildren(this.roofGroup);
     disposeGroupChildren(this.loftGroup);
+    disposeGroupChildren(this.walkthroughFurniture);
     disposeGroupChildren(this.interiorDimensionsGroup);
     this.interiorDimAnchors = [];
     // We preserve interiorGroup so rooms don't disappear when resizing the house or changing materials.
@@ -10737,10 +10738,18 @@ export class HouseScene {
             ? Math.min(clearance(minX), clearance(maxX)) >= 0.66
             : Math.min(clearance(minZ), clearance(maxZ)) >= 0.66;
         };
-        const bed = findWallFurniture(bounds, loftObstacles, 1.0, 1.92, 0.32, ['back', 'front', 'left', 'right'], hasHeadroom);
-        if (!bed) continue;
-        loftBed = place(bedModel(1, 1.92, 0.6, true), bed, panel.max.y, 'loft_bed');
-        break;
+        const bedSizes: [number, number][] = [
+          [1.4, 2.0],
+          [1.2, 2.0],
+          [1.0, 1.92]
+        ];
+        for (const [bw, bd] of bedSizes) {
+          const bed = findWallFurniture(bounds, loftObstacles, bw, bd, 0.28, ['back', 'front', 'left', 'right'], hasHeadroom);
+          if (!bed) continue;
+          loftBed = place(bedModel(bw, bd, 0.6, true), bed, panel.max.y, 'loft_bed');
+          break;
+        }
+        if (loftBed) break;
       }
     }
     setInteriorLightingLayer(this.walkthroughFurniture);
@@ -11550,6 +11559,7 @@ export class HouseScene {
       this.dimensionsGroup.visible = false;
       this.interiorGroup.visible = false;
       this.loftGroup.visible = false;
+      this.walkthroughFurniture.visible = false;
       if (this.gridHelper) this.gridHelper.visible = false;
       if (this.currentConfig.walkthroughMode === 'layers') {
         this.applyAssemblyLayersView();
@@ -11580,6 +11590,7 @@ export class HouseScene {
       this.framingGroup.visible = false;
       this.innerWallsGroup.visible = false;
       this.loftGroup.visible = this.currentConfig.hasLoft;
+      this.walkthroughFurniture.visible = false;
       this.dimensionsGroup.visible = false;
       this.frameCamera(0, 14, 0, 0, 0, 0);
 
@@ -11605,12 +11616,6 @@ export class HouseScene {
       this.innerWallsGroup.visible = showInner;
       this.loftGroup.visible = true;
       this.dimensionsGroup.visible = false;
-      if (this.currentConfig.stageWalkthroughHome) {
-        if (this.walkthroughFurniture.children.length === 0) {
-          this.stageWalkthroughFurniture();
-        }
-        this.walkthroughFurniture.visible = true;
-      }
 
       if (this.currentConfig.interiorView) this.frameInterior();
       else this.frameCamera(0, 7.5, 4.0, 0, 1.2, 0);
@@ -11622,17 +11627,24 @@ export class HouseScene {
       this.innerWallsGroup.visible = showInner;
       this.loftGroup.visible = true;
       this.dimensionsGroup.visible = this.currentConfig.showDimensions;
-      if (!this.walkthrough?.active) {
-        this.walkthroughFurniture.visible = false;
-      }
 
       if (this.currentConfig.roofView) this.frameCamera(0, 10, 8, 0, 2.5, 0);
       else this.frameOutsideStart();
 
       if (this.gridHelper) this.gridHelper.visible = false;
     }
-    // Keep rooms/furniture visible in outside mode so openings read as a lived-in house.
+    // Keep rooms and staged furniture visible in Outside, Inside, and Loft modes so windows look lived-in.
     this.interiorGroup.visible = true;
+    if (this.currentConfig.viewMode !== 'blueprint') {
+      if (this.currentConfig.stageWalkthroughHome) {
+        if (this.walkthroughFurniture.children.length === 0) {
+          this.stageWalkthroughFurniture();
+        }
+        this.walkthroughFurniture.visible = true;
+      } else {
+        this.walkthroughFurniture.visible = false;
+      }
+    }
     this.syncOutsideAdditions();
     this.syncLoftPresentation(this.ghostInstant);
     this.syncLoftStuds();
@@ -12218,8 +12230,7 @@ export class HouseScene {
     this.publishInteriorDimensions();
     this.placeSun();
     this.walkthrough = null;
-    this.walkthroughFurniture.visible = false;
-    disposeGroupChildren(this.walkthroughFurniture);
+    this.walkthroughFurniture.visible = Boolean(this.currentConfig.stageWalkthroughHome);
     this.navKeys.clear();
     for (const entry of this.saunaDoors.values()) {
       entry.openAmount = 0;
@@ -13044,8 +13055,6 @@ export class HouseScene {
         target = new THREE.Vector3(cx, concreteH + 0.6, cz + loftMidZ);
         pos = new THREE.Vector3(cx - w * 0.85, concreteH + 2.5, cz + d * 0.8);
       } else if (clamped === 6) {
-        // Step 6: Mono-pitch rafters up to 500 cm over the loft, anchored into concrete
-        target = new THREE.Vector3(cx, h * 0.75, cz + d * 0.15);
         pos = new THREE.Vector3(cx - w * 0.95, h * 1.25, cz + d * 0.85);
       } else {
         // Step 7: Complete frame audit with exterior drip flashing
@@ -13338,6 +13347,7 @@ export class HouseScene {
     disposeGroupChildren(this.trussesGroup);
     disposeGroupChildren(this.roofGroup);
     disposeGroupChildren(this.loftGroup);
+    disposeGroupChildren(this.walkthroughFurniture);
     disposeGroupChildren(this.interiorDimensionsGroup);
     this.interiorDimAnchors = [];
     disposeGroupChildren(this.interiorDimensionsGroup);

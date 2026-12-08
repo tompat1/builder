@@ -67,3 +67,10 @@ test('living room furniture prefers solid outer side walls and supports movable 
   assert.match(sceneSrc, /draggingFurniture/);
   assert.match(canvasSrc, /engine\.onFurnitureMove/);
 });
+
+test('bedModel always keeps head-to-foot length longer than headboard width with realistic proportions', () => {
+  const swapped = new THREE.Box3().setFromObject(bedModel(2.0, 1.4, 0.6, true));
+  const size = swapped.getSize(new THREE.Vector3());
+  assert.ok(size.z > size.x, `Expected bed length (${size.z.toFixed(2)}) > width (${size.x.toFixed(2)})`);
+  assert.ok(size.x <= size.z * 0.85, 'Bed width stays proportional to length');
+});
