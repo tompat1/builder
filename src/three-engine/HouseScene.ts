@@ -1641,9 +1641,13 @@ export class HouseScene {
         const dz = pt.z - drag.startPt.z;
         const rawX = Math.round((drag.startX + dx) * 20) / 20;
         const rawZ = Math.round((drag.startZ + dz) * 20) / 20;
-        const { hx, hz } = this.roomLimits(drag.startY);
-        const clampedX = Math.max(-hx + drag.halfW, Math.min(hx - drag.halfW, rawX));
-        const clampedZ = Math.max(-hz + drag.halfD, Math.min(hz - drag.halfD, rawZ));
+        const { hx, hz, bounds } = this.roomLimits(drag.startY);
+        const minX = bounds ? bounds.minX + drag.halfW : -hx + drag.halfW;
+        const maxX = bounds ? bounds.maxX - drag.halfW : hx - drag.halfW;
+        const minZ = bounds ? bounds.minZ + drag.halfD : -hz + drag.halfD;
+        const maxZ = bounds ? bounds.maxZ - drag.halfD : hz - drag.halfD;
+        const clampedX = minX <= maxX ? Math.max(minX, Math.min(maxX, rawX)) : (minX + maxX) / 2;
+        const clampedZ = minZ <= maxZ ? Math.max(minZ, Math.min(maxZ, rawZ)) : (minZ + maxZ) / 2;
         drag.group.position.set(clampedX, drag.startY, clampedZ);
         if (Math.abs(clampedX - drag.startX) > 0.01 || Math.abs(clampedZ - drag.startZ) > 0.01) {
           drag.hasMoved = true;
@@ -2176,13 +2180,12 @@ export class HouseScene {
 
     this.raycaster.setFromCamera(this.mouse, this.camera);
 
-    // Movable staged furniture in Interior mode (click & drag to reposition, R to rotate)
+    // Movable staged furniture in Interior and Loft modes (click & drag to reposition, R to rotate)
     if (
       !this.outsideShell()
       && this.currentConfig.interactionMode === 'default'
       && this.walkthroughFurniture.visible
       && this.walkthroughFurniture.children.length > 0
-      && !this.loftCutaway()
     ) {
       const findMovableFurniture = (obj: THREE.Object3D): THREE.Group | null => {
         let cur: THREE.Object3D | null = obj;
@@ -2198,6 +2201,7 @@ export class HouseScene {
       const rugs: THREE.Object3D[] = [];
       for (const child of this.walkthroughFurniture.children) {
         if (typeof child.userData?.furnitureId !== 'string') continue;
+        if (!canSelectInteriorRoom(child.position.y, this.currentConfig.viewMode, this.currentConfig.loftView)) continue;
         if (child.userData.furnitureId === 'living_rug') rugs.push(child);
         else nonRug.push(child);
       }
@@ -2234,21 +2238,20 @@ export class HouseScene {
       }
     }
 
-    // A room surface always means move. Resizing lives in the placed-room list.
+    // A room surface (or any bed/fixture inside a wall-less room) always means move. Resizing lives in the placed-room list.
     if (!this.outsideShell() && this.currentConfig.interactionMode === 'default' && this.interiorGroup.children.length > 0) {
-      const roomMeshes: THREE.Mesh[] = [];
-      this.interiorGroup.children.forEach(group => {
-        if (
+      const selectableRooms = this.interiorGroup.children.filter(
+        (group) =>
           group.userData.type === 'room_zone'
           && canSelectInteriorRoom(group.position.y, this.currentConfig.viewMode, this.currentConfig.loftView)
-        ) {
-          roomMeshes.push(...(group.children.filter(c => c instanceof THREE.Mesh) as THREE.Mesh[]));
-        }
-      });
-      const roomIntersects = this.raycaster.intersectObjects(roomMeshes, false);
+      );
+      const roomIntersects = this.raycaster.intersectObjects(selectableRooms, true);
       if (roomIntersects.length > 0) {
-        const hit = roomIntersects[0].object as THREE.Mesh;
-        const roomGroup = hit.parent as THREE.Group;
+        let cur: THREE.Object3D | null = roomIntersects[0].object;
+        while (cur && cur.userData?.type !== 'room_zone') {
+          cur = cur.parent;
+        }
+        const roomGroup = cur as THREE.Group | null;
         if (roomGroup && roomGroup.userData.type === 'room_zone') {
           const { roomId } = roomGroup.userData;
           this.onRoomSelect?.(roomId);
