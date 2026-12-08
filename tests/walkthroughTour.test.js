@@ -321,3 +321,48 @@ test('open connected sauna door allows walking through the back wall into the sa
   assert.match(cabinSrc, /saunaHouseDoorSlotId/);
   assert.match(cabinSrc, /saunaWalkFloor/);
 });
+
+test('walkthrough always frames closed bathroom straight through its doorway and includes connected sauna tour stages', () => {
+  const stages = buildWalkthroughStages({
+    doorPos: { x: -1.5, y: 1.3, z: 3.3 },
+    outwardNormal: { x: 0, y: 0, z: 1 },
+    shell: { x: 0, z: 0, widthM: 6.0, depthM: 6.6, heightM: 6.0 },
+    hasLoft: true,
+    loftWalkY: 3.0,
+    rooms: [
+      {
+        id: 'bathroom_1',
+        type: 'bathroom',
+        x: -1.8,
+        y: 0.3,
+        z: -2.1,
+        w: 2.0,
+        d: 2.0,
+        doorSide: 'front',
+        open: { left: true, back: true, front: false, right: false },
+        wallsVisible: true
+      }
+    ],
+    sauna: {
+      slotId: 'back-1',
+      doorPos: { x: 0.6, y: 1.3, z: -3.3 },
+      intoSaunaNormal: { x: 0, z: -1 },
+      saunaCenter: { x: 0.6, z: -4.4 },
+      saunaFloorY: 0.314
+    }
+  });
+
+  const bathStage = stages.find((s) => s.id === 'room-bathroom_1');
+  assert.ok(bathStage, 'Includes bathroom stage');
+  // Camera must align directly with the bathroom doorway X (-1.8), not diagonal toward house center (0)
+  assert.ok(Math.abs(bathStage.position.x - -1.8) < 1e-4, 'Camera aligns straight in front of bathroom doorway');
+  assert.ok(bathStage.position.z > -1.1, 'Camera stands on the front (doorway) side of the bathroom');
+  assert.ok(bathStage.lookAt.z < -2.1, 'Camera looks through the doorway into the bathroom fixtures');
+
+  const saunaOpen = stages.find((s) => s.id === 'sauna-open');
+  const saunaView = stages.find((s) => s.id === 'sauna-view');
+  assert.ok(saunaOpen && saunaView, 'Includes sauna-open and sauna-view stages');
+  assert.equal(saunaOpen.saunaDoorSlotId, 'back-1');
+  assert.ok((saunaOpen.saunaDoorOpen ?? 0) > 0.8);
+  assert.ok(saunaView.position.z < -3.3, 'Sauna view steps through the open back wall into the sauna');
+});

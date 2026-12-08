@@ -362,3 +362,45 @@ export function rugModel(w: number, d: number) {
   }
   return model.finish('Woven living room rug');
 }
+
+/**
+ * Stepped Scandinavian built-in storage unit tucked directly beneath a straight loft stair:
+ * matte warm-white push-to-open cabinets & pull-out drawers with oak bench/top and slim oak pulls.
+ * Local origin is at the bottom-center of the stair run (y = floor, x = midX, z = flight.z).
+ */
+export function underStairStorageModel(runM: number, riseM: number, depthM: number, climbSign: number) {
+  const model = new FurnitureModel();
+  const safeRun = Math.max(1.0, runM);
+  const safeDepth = Math.max(0.45, depthM - 0.06);
+  const bayCount = safeRun >= 2.2 ? 4 : 3;
+  const bayW = (safeRun - 0.14) / bayCount;
+  const startX = -safeRun / 2 + 0.07;
+
+  // Base plinth
+  model.box('oak', [safeRun - 0.14, 0.07, safeDepth - 0.04], [0, 0.035, 0], 0.006);
+
+  for (let i = 0; i < bayCount; i += 1) {
+    const cx = startX + bayW * (i + 0.5);
+    // Normalized height fraction at the lower edge of this bay so the cabinet never pokes through the stair stringer
+    const frac = climbSign >= 0
+      ? (i * bayW + 0.07) / safeRun
+      : ((bayCount - 1 - i) * bayW + 0.07) / safeRun;
+    const h = Math.max(0.42, Math.min(riseM - 0.24, riseM * frac - 0.16));
+    if (h < 0.44) continue;
+
+    // Warm-white cabinet carcass
+    model.box('linen', [bayW - 0.016, h, safeDepth], [cx, 0.07 + h / 2, 0], 0.008);
+    // Natural oak cap/top shelf
+    model.box('oakLight', [bayW - 0.012, 0.026, safeDepth + 0.012], [cx, 0.07 + h + 0.013, 0], 0.006);
+
+    // Subtle oak pull handles on both exposed faces (since stairs can face either side)
+    const handleH = h > 1.25 ? 0.26 : 0.14;
+    const handleY = h > 1.25 ? 0.98 : 0.07 + h * 0.62;
+    const handleX = cx + (climbSign >= 0 ? -bayW * 0.28 : bayW * 0.28);
+    for (const zSign of [-1, 1]) {
+      model.box('oak', [0.018, handleH, 0.018], [handleX, handleY, zSign * (safeDepth / 2 + 0.008)], 0.005);
+    }
+  }
+
+  return model.finish('Built-in under-stair storage');
+}

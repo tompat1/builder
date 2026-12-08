@@ -136,7 +136,7 @@ import {
   type CornerSide
 } from './windowFit';
 import { fitRoom, innerHalf, roomDoorSide, roomFootprint, roomWallRuns, shellSides, SHELL_TOUCH, bedroomBedPlacement, type RoomBox, type ShellSides, type RoomBounds } from './roomWalls';
-import { bathroomTileModel, bedModel, coffeeTableModel, kitchenModel, rugModel, seatingModel, showerModel, toiletModel, vanityModel } from './interiorFurnishings';
+import { bathroomTileModel, bedModel, coffeeTableModel, kitchenModel, rugModel, seatingModel, showerModel, toiletModel, underStairStorageModel, vanityModel } from './interiorFurnishings';
 import { findWallFurniture, type FurniturePlacement } from './furnishingLayout';
 import {
   CONCRETE_WALL_THICK_M,
@@ -165,6 +165,7 @@ import {
   stepFirstPersonKeyboardMove,
   type WalkZone,
   type WalkthroughRoomInfo,
+  type WalkthroughSaunaInfo,
   type WalkthroughSettings,
   type WalkthroughStage,
   type WalkthroughState
@@ -9174,6 +9175,14 @@ export class HouseScene {
 
     stairGroup.userData.type = 'staircase';
     stairGroup.userData.position = this.currentConfig.loftStairPosition ?? 'front';
+    stairGroup.userData.flight = {
+      xBottom: flight.xBottom,
+      xTop: flight.xTop,
+      yBottom: flight.yBottom,
+      yTop: flight.yTop,
+      z: flight.z,
+      width: flight.width
+    };
     this.addLoftPiece(stairGroup);
   }
 
@@ -10268,8 +10277,25 @@ export class HouseScene {
       if (child.userData.interiorPartition) obstacles.push(boxBounds(localBox(child), 0.08));
     }
     const loftPanels: THREE.Box3[] = [];
+    const stairFlights: {
+      xBottom: number;
+      xTop: number;
+      yBottom: number;
+      yTop: number;
+      z: number;
+      width: number;
+      rotY: number;
+    }[] = [];
     this.loftGroup.traverse((child) => {
-      if (child.userData.type === 'staircase') obstacles.push(boxBounds(localBox(child), 0.22));
+      if (child.userData.type === 'staircase') {
+        obstacles.push(boxBounds(localBox(child), 0.22));
+        if (child.userData.flight) {
+          stairFlights.push({
+            ...child.userData.flight,
+            rotY: child.parent ? child.parent.rotation.y : 0
+          });
+        }
+      }
       if (child.userData.loftFloorPanel) loftPanels.push(localBox(child));
     });
     const shell = this.timberShell();
@@ -10299,8 +10325,50 @@ export class HouseScene {
       }
     }
 
+    // Built-in stepped Scandinavian storage tucked cleanly under straight loft stairs
+    for (const fl of stairFlights) {
+      const run = Math.abs(fl.xTop - fl.xBottom);
+      const rise = fl.yTop - fl.yBottom;
+      if (run >= 1.15 && rise >= 1.4) {
+        const storage = underStairStorageModel(run, rise, fl.width, Math.sign(fl.xTop - fl.xBottom) || 1);
+        const midX = (fl.xBottom + fl.xTop) / 2;
+        const cosR = Math.cos(fl.rotY);
+        const sinR = Math.sin(fl.rotY);
+        storage.position.set(midX * cosR + fl.z * sinR, INTERIOR_FLOOR_TOP, -midX * sinR + fl.z * cosR);
+        storage.rotation.y = fl.rotY;
+        this.walkthroughFurniture.add(storage);
+      }
+    }
+
     const fullLounge = findWallFurniture(floorBounds, obstacles, 2.83, 2.02, 0.43, ['right', 'left', 'back', 'front']);
-    const lounge = fullLounge ?? findWallFurniture(floorBounds, obstacles, 1.67, 1.53, 0.32);
+    const findOpenFloorLounge = (wM: number, dM: number): FurniturePlacement | null => {
+      const step = 0.25;
+      const hw = wM / 2;
+      const hd = dM / 2;
+      const overlaps = (a: RoomBounds, b: RoomBounds) =>
+        a.minX < b.maxX && a.maxX > b.minX && a.minZ < b.maxZ && a.maxZ > b.minZ;
+      let best: { x: number; z: number; dist: number } | null = null;
+      for (let x = floorBounds.minX + hw + 0.15; x <= floorBounds.maxX - hw - 0.15; x += step) {
+        for (let z = floorBounds.minZ + hd + 0.15; z <= floorBounds.maxZ - hd - 0.15; z += step) {
+          const box: RoomBounds = { minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd };
+          if (obstacles.some((o) => overlaps(box, o))) continue;
+          const dist = Math.hypot(x, z);
+          if (!best || dist < best.dist) best = { x, z, dist };
+        }
+      }
+      if (!best) return null;
+      return {
+        x: best.x,
+        z: best.z,
+        yaw: 0,
+        wall: 'back',
+        footprint: { minX: best.x - hw, maxX: best.x + hw, minZ: best.z - hd, maxZ: best.z + hd }
+      };
+    };
+    const lounge = fullLounge
+      ?? findWallFurniture(floorBounds, obstacles, 1.67, 1.53, 0.32)
+      ?? findOpenFloorLounge(2.25, 1.65)
+      ?? findOpenFloorLounge(1.7, 1.45);
     let living: THREE.Vector3 | undefined;
     if (lounge) {
       const group = new THREE.Group();
@@ -11627,6 +11695,30 @@ export class HouseScene {
     const loftBounds = this.currentConfig.hasLoft ? this.loftLimits() : null;
 
     const furnished = this.stageWalkthroughFurniture();
+    let saunaTour: WalkthroughSaunaInfo | null = null;
+    for (const entry of this.saunaDoors.values()) {
+      if (entry.slotId === resolvedSlotId) continue;
+      const sRig = this.doorRigs.get(entry.slotId);
+      if (!sRig) continue;
+      sRig.parent.updateMatrixWorld(true);
+      const sDoorWorld = sRig.localCenter.clone().applyMatrix4(sRig.parent.matrixWorld);
+      const sCenterX = (entry.walkZone.minX + entry.walkZone.maxX) / 2;
+      const sCenterZ = (entry.walkZone.minZ + entry.walkZone.maxZ) / 2;
+      const intoVec = new THREE.Vector3(sCenterX - sDoorWorld.x, 0, sCenterZ - sDoorWorld.z);
+      if (intoVec.lengthSq() < 1e-4) {
+        intoVec.set(0, 0, 1).transformDirection(sRig.parent.matrixWorld).setY(0);
+      }
+      intoVec.normalize();
+      saunaTour = {
+        slotId: entry.slotId,
+        doorPos: { x: sDoorWorld.x, y: sDoorWorld.y, z: sDoorWorld.z },
+        intoSaunaNormal: { x: intoVec.x, z: intoVec.z },
+        saunaCenter: { x: sCenterX, z: sCenterZ },
+        saunaFloorY: entry.floorY
+      };
+      break;
+    }
+
     const stages = buildWalkthroughStages({
       doorPos: { x: worldDoorPos.x, y: worldDoorPos.y, z: worldDoorPos.z },
       outwardNormal: { x: outwardNormal.x, y: 0, z: outwardNormal.z },
@@ -11640,7 +11732,8 @@ export class HouseScene {
       hasLoft: Boolean(this.currentConfig.hasLoft),
       loftWalkY,
       loftBounds,
-      rooms
+      rooms,
+      sauna: saunaTour
     });
     for (const [id, point] of [['living', furnished.living], ['loft-view', furnished.loftBed]] as const) {
       if (!point) continue;
@@ -12284,6 +12377,20 @@ export class HouseScene {
 
     wt.currentDoorOpen = wt.fromDoorOpen + (stage.doorOpen - wt.fromDoorOpen) * t;
     this.applyDoorOpen(wt.slotId, wt.currentDoorOpen);
+
+    // Animate connected sauna door during sauna showcase stages
+    if (stage.saunaDoorSlotId && stage.saunaDoorOpen !== undefined) {
+      const sEntry = this.saunaDoors.get(stage.saunaDoorSlotId);
+      if (sEntry) {
+        const nextOpen = stage.id === 'sauna-open'
+          ? stage.saunaDoorOpen * t
+          : stage.saunaDoorOpen;
+        sEntry.openAmount = nextOpen;
+        sEntry.targetOpen = nextOpen;
+        this.applyDoorOpen(sEntry.slotId, nextOpen);
+        if (sEntry.saunaDoorGroup) sEntry.saunaDoorGroup.visible = nextOpen < 0.08;
+      }
+    }
 
     if (raw >= 1) {
       wt.stageIndex += 1;

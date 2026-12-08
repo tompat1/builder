@@ -17,6 +17,15 @@ export interface WalkthroughRoomInfo {
   wallsVisible?: boolean;
 }
 
+export interface WalkthroughSaunaInfo {
+  slotId: string;
+  doorPos: { x: number; y: number; z: number };
+  /** Horizontal unit vector pointing from inside the house into the sauna. */
+  intoSaunaNormal: { x: number; z: number };
+  saunaCenter: { x: number; z: number };
+  saunaFloorY: number;
+}
+
 export interface WalkthroughPlanInput {
   doorPos: { x: number; y: number; z: number };
   outwardNormal: { x: number; y: number; z: number };
@@ -25,6 +34,8 @@ export interface WalkthroughPlanInput {
   loftWalkY: number | null;
   loftBounds?: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
   rooms: WalkthroughRoomInfo[];
+  /** Optional connected sauna accessed through a house wall door. */
+  sauna?: WalkthroughSaunaInfo | null;
 }
 
 export interface WalkthroughStage {
@@ -34,6 +45,10 @@ export interface WalkthroughStage {
   durationMs: number;
   /** 0 = closed, 1 = fully open */
   doorOpen: number;
+  /** Optional connected sauna door to animate during this stage. */
+  saunaDoorSlotId?: string;
+  /** 0 = closed, 1 = fully open for the connected sauna door. */
+  saunaDoorOpen?: number;
   position: THREE.Vector3;
   lookAt: THREE.Vector3;
 }
@@ -152,9 +167,12 @@ function groundRoomShot(
   if (dirToCenter.lengthSq() < 0.04) dirToCenter.set(outward.x, outward.z);
   dirToCenter.normalize();
 
+  const door = room.doorSide;
+  if (door && room.wallsVisible !== false) {
+    return doorwayShot(room, shell, door, roomWorldX, roomWorldZ);
+  }
   const facing = wallFacingCentre(dirToCenter);
   const facingIsWall = room.wallsVisible !== false && room.open?.[facing] === false;
-  const door = room.doorSide;
   if (door && facingIsWall && facing !== door) {
     return doorwayShot(room, shell, door, roomWorldX, roomWorldZ);
   }
@@ -181,25 +199,27 @@ function doorwayShot(
 ): { position: THREE.Vector3; lookAt: THREE.Vector3 } {
   const out = FACE_OUT[door];
   const half = door === 'left' || door === 'right' ? room.w / 2 : room.d / 2;
+  // Stand straight in front of the doorway (not at a diagonal angle into a blank wall)
+  // close enough that the 0.8 m doorway frames the entire interior (shower, vanity, toilet).
   const outside = {
-    x: roomWorldX + out.x * (half + 0.95),
-    z: roomWorldZ + out.z * (half + 0.95)
+    x: roomWorldX + out.x * (half + 0.55),
+    z: roomWorldZ + out.z * (half + 0.55)
   };
-  const margin = 0.42;
+  const margin = 0.36;
   const insideShell = Math.abs(outside.x - shell.x) <= shell.widthM / 2 - margin
     && Math.abs(outside.z - shell.z) <= shell.depthM / 2 - margin;
   const cam = insideShell
     ? outside
     : {
-      x: roomWorldX + out.x * Math.max(0.2, half - 0.7),
-      z: roomWorldZ + out.z * Math.max(0.2, half - 0.7)
+      x: roomWorldX + out.x * Math.max(0.15, half - 0.15),
+      z: roomWorldZ + out.z * Math.max(0.15, half - 0.15)
     };
   return {
-    position: new THREE.Vector3(cam.x, 1.62, cam.z),
+    position: new THREE.Vector3(cam.x, 1.56, cam.z),
     lookAt: new THREE.Vector3(
-      roomWorldX - out.x * half * 0.35,
-      1.15,
-      roomWorldZ - out.z * half * 0.35
+      roomWorldX - out.x * half * 0.4,
+      1.12,
+      roomWorldZ - out.z * half * 0.4
     )
   };
 }
@@ -370,6 +390,47 @@ export function buildWalkthroughStages(input: WalkthroughPlanInput): Walkthrough
       doorOpen: 0.25,
       position: shot.position,
       lookAt: shot.lookAt
+    });
+  }
+
+  // 4b. Open connected sauna door from inside the house and showcase the sauna interior
+  if (input.sauna) {
+    const { slotId, doorPos: sDoor, intoSaunaNormal, saunaCenter, saunaFloorY } = input.sauna;
+    const sn = new THREE.Vector3(intoSaunaNormal.x, 0, intoSaunaNormal.z);
+    if (sn.lengthSq() < 1e-6) sn.set(0, 0, -1);
+    sn.normalize();
+    const saunaEyeY = saunaFloorY + HUMAN_EYE_HEIGHT_M;
+    const approachSaunaXZ = clampInside(
+      sDoor.x - sn.x * 1.15,
+      sDoor.z - sn.z * 1.15,
+      shell,
+      0.42
+    );
+    stages.push({
+      id: 'sauna-open',
+      labelKey: 'walkthrough.openingSauna',
+      durationMs: 1500,
+      doorOpen: 0,
+      saunaDoorSlotId: slotId,
+      saunaDoorOpen: 0.92,
+      position: new THREE.Vector3(approachSaunaXZ.x, eyeY, approachSaunaXZ.z),
+      lookAt: new THREE.Vector3(saunaCenter.x, saunaFloorY + 1.05, saunaCenter.z)
+    });
+
+    const insideSaunaPos = new THREE.Vector3(
+      sDoor.x + sn.x * 0.42,
+      saunaEyeY,
+      sDoor.z + sn.z * 0.42
+    );
+    stages.push({
+      id: 'sauna-view',
+      labelKey: 'walkthrough.viewingSauna',
+      durationMs: 2100,
+      doorOpen: 0,
+      saunaDoorSlotId: slotId,
+      saunaDoorOpen: 0.92,
+      position: insideSaunaPos,
+      lookAt: new THREE.Vector3(saunaCenter.x, saunaFloorY + 1.0, saunaCenter.z)
     });
   }
 
