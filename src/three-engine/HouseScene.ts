@@ -1677,6 +1677,7 @@ export class HouseScene {
         if (room) room.position.set(fitted.x, this.draggingRoom.startY, fitted.z);
         this.draggingRoom.currentX = fitted.x;
         this.draggingRoom.currentZ = fitted.z;
+        this.requestRender();
       }
       return;
     }
@@ -10350,6 +10351,47 @@ export class HouseScene {
         z: child.position.z,
         wallsVisible: child.userData.wallsVisible !== false
       }));
+    const loft = this.loftLimits();
+    // If multiple loft rooms got clamped on top of each other (e.g. after switching loft placement),
+    // automatically separate them cleanly along the loft's longer axis so beds never stack together.
+    if (loft && rooms.length >= 2) {
+      const loftW = loft.maxX - loft.minX;
+      const loftD = loft.maxZ - loft.minZ;
+      const alongX = loftW >= loftD;
+      const clampedPositions = rooms.map((room) => {
+        const { hx, hz, bounds } = this.roomLimits(room.y);
+        return fitRoom({ x: room.x, z: room.z, w: room.w, d: room.d }, hx, hz, bounds);
+      });
+      let hasStack = false;
+      for (let i = 0; i < clampedPositions.length && !hasStack; i += 1) {
+        for (let j = i + 1; j < clampedPositions.length; j += 1) {
+          const a = clampedPositions[i];
+          const b = clampedPositions[j];
+          if (
+            Math.abs(a.x - b.x) < (a.w + b.w) * 0.35
+            && Math.abs(a.z - b.z) < (a.d + b.d) * 0.35
+          ) {
+            hasStack = true;
+            break;
+          }
+        }
+      }
+      if (hasStack) {
+        const count = rooms.length;
+        for (let i = 0; i < count; i += 1) {
+          const frac = (i + 0.5) / count;
+          if (alongX) {
+            rooms[i].x = loft.minX + loftW * frac;
+            rooms[i].z = (loft.minZ + loft.maxZ) / 2;
+            rooms[i].w = Math.min(rooms[i].w, Math.max(1.6, loftW / count - 0.25));
+          } else {
+            rooms[i].x = (loft.minX + loft.maxX) / 2;
+            rooms[i].z = loft.minZ + loftD * frac;
+            rooms[i].d = Math.min(rooms[i].d, Math.max(1.6, loftD / count - 0.25));
+          }
+        }
+      }
+    }
     for (const room of rooms) {
       if (!Number.isFinite(room.w) || !Number.isFinite(room.d)) continue;
       this.updateRoomSize(room.id, room.type, room.w, room.d, room.x, room.y, room.z, room.wallsVisible);
