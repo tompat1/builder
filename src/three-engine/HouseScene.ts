@@ -10430,8 +10430,10 @@ export class HouseScene {
 
   private stageWalkthroughFurniture() {
     disposeGroupChildren(this.walkthroughFurniture);
-    this.walkthroughFurniture.visible = false;
-    if (!this.currentConfig.stageWalkthroughHome) return {};
+    if (!this.currentConfig.stageWalkthroughHome) {
+      this.walkthroughFurniture.visible = false;
+      return {};
+    }
 
     this.houseGroup.updateWorldMatrix(true, true);
     const inverse = this.houseGroup.matrixWorld.clone().invert();
@@ -10822,6 +10824,8 @@ export class HouseScene {
       }
     }
     setInteriorLightingLayer(this.walkthroughFurniture);
+    this.walkthroughFurniture.visible =
+      this.currentConfig.viewMode !== 'blueprint' && !this.currentConfig.framingWalkthrough;
     return { living, loftBed };
   }
 
