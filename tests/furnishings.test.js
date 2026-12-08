@@ -53,3 +53,17 @@ test('underStairStorageModel fills from the low stair steps flush through the ta
   assert.ok(extBox.max.x > baseBox.max.x + 0.95, 'Extends full-height cabinets flush toward the bathroom wall');
   assert.ok(extBox.max.y <= 2.35 && extBox.max.y >= 2.0, 'Tall extension rises cleanly up to the loft underside');
 });
+
+test('living room furniture prefers solid outer side walls and supports movable overrides in interior mode', async () => {
+  const { readFileSync } = await import('node:fs');
+  const sceneSrc = readFileSync(new URL('../src/three-engine/HouseScene.ts', import.meta.url), 'utf8');
+  const canvasSrc = readFileSync(new URL('../src/components/HouseCanvas.vue', import.meta.url), 'utf8');
+
+  assert.match(sceneSrc, /findWallFurniture\(floorBounds, obstacles, 2\.75, 1\.95, 0\.35, \['right', 'left'\]\)/);
+  assert.match(sceneSrc, /'living_sofa'/);
+  assert.match(sceneSrc, /'living_table'/);
+  assert.match(sceneSrc, /'living_chair'/);
+  assert.match(sceneSrc, /'living_rug'/);
+  assert.match(sceneSrc, /draggingFurniture/);
+  assert.match(canvasSrc, /engine\.onFurnitureMove/);
+});

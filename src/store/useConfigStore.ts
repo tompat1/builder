@@ -749,6 +749,27 @@ export function acceptWallThicknessMm(value: unknown): WallThicknessMm {
   return DEFAULT_WALL_THICKNESS_MM;
 }
 
+export interface FurnitureOverride {
+  x: number;
+  z: number;
+  yaw: number;
+}
+
+export function acceptFurnitureOverrides(value: unknown): Record<string, FurnitureOverride> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const result: Record<string, FurnitureOverride> = {};
+  for (const [id, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const row = entry as Record<string, unknown>;
+    const x = Number(row.x);
+    const z = Number(row.z);
+    const yaw = Number(row.yaw);
+    if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(yaw)) continue;
+    result[id] = { x, z, yaw };
+  }
+  return result;
+}
+
 export const useConfigStore = defineStore('config', () => {
   const displayPrefs = loadDisplayPrefs();
   const viewMode = ref<ViewMode>('utsida');
@@ -861,6 +882,7 @@ export const useConfigStore = defineStore('config', () => {
 
   // Interior rooms
   const placedRooms = ref<Record<string, PlacedRoom>>({});
+  const furnitureOverrides = ref<Record<string, FurnitureOverride>>({});
   /** Stugan V4: bedroom partitions stay unlocked until the stair solution is accepted. */
   const stuganBedroomWallsLocked = ref(false);
   const selectedRoomId = ref<string | null>(null);
@@ -1085,6 +1107,7 @@ export const useConfigStore = defineStore('config', () => {
       wallSlots: wallSlots.value,
       notes: notes.value,
       placedRooms: placedRooms.value,
+      furnitureOverrides: furnitureOverrides.value,
       stuganBedroomWallsLocked: stuganBedroomWallsLocked.value,
       floorPlanDone: floorPlanDone.value,
       showInnerWalls: showInnerWalls.value
@@ -1242,6 +1265,7 @@ export const useConfigStore = defineStore('config', () => {
             };
       }
       placedRooms.value = acceptPlacedRooms(data.placedRooms);
+      furnitureOverrides.value = acceptFurnitureOverrides(data.furnitureOverrides);
       stuganBedroomWallsLocked.value =
         isStuganV4(data.selectedSizeId) && data.stuganBedroomWallsLocked === true;
       if (data.selectedSizeId === 'size-paabyggnad') {
@@ -1372,6 +1396,25 @@ export const useConfigStore = defineStore('config', () => {
       areaSqMeters: floorAreaSqMeters(width, depth)
     };
   });
+
+  const setFurnitureOverride = (id: string, pos: FurnitureOverride) => {
+    if (!id || !Number.isFinite(pos.x) || !Number.isFinite(pos.z) || !Number.isFinite(pos.yaw)) return;
+    furnitureOverrides.value = {
+      ...furnitureOverrides.value,
+      [id]: {
+        x: Math.round(pos.x * 100) / 100,
+        z: Math.round(pos.z * 100) / 100,
+        yaw: Math.round(pos.yaw * 1000) / 1000
+      }
+    };
+    saveSnapshot();
+  };
+
+  const resetFurnitureOverrides = () => {
+    if (Object.keys(furnitureOverrides.value).length === 0) return;
+    furnitureOverrides.value = {};
+    saveSnapshot();
+  };
 
   const setWallThickness = (mm: WallThicknessMm) => {
     const next = acceptWallThicknessMm(mm);
@@ -3431,6 +3474,9 @@ export const useConfigStore = defineStore('config', () => {
     loftStairPosition,
     loftTab,
     placedRooms,
+    furnitureOverrides,
+    setFurnitureOverride,
+    resetFurnitureOverrides,
     stuganBedroomWallsLocked,
     stuganConflicts,
     stuganStair,

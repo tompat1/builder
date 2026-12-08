@@ -216,6 +216,8 @@ export interface SceneConfig {
   roofCovering: RoofCovering;
   hasLoft: boolean;
   stageWalkthroughHome?: boolean;
+  /** User-adjusted interior furniture placements (house-local x, z, yaw). */
+  furnitureOverrides?: Record<string, { x: number; z: number; yaw: number }>;
   loftPlacement?: LoftPlacement;
   loftAreaSqMeters?: number;
   hasLoftStair?: boolean;
@@ -436,6 +438,21 @@ export class HouseScene {
   private shellNow = new THREE.Vector3(1, 1, 1);
 
   private interactivePanels: THREE.Mesh[] = [];
+  private selectedFurnitureId: string | null = null;
+  private draggingFurniture: {
+    id: string;
+    group: THREE.Group;
+    pointerId: number;
+    startX: number;
+    startZ: number;
+    currentX: number;
+    currentZ: number;
+    startY: number;
+    startPt: { x: number; y: number; z: number };
+    halfW: number;
+    halfD: number;
+    hasMoved: boolean;
+  } | null = null;
   private draggingRoom: {
     roomId: string;
     pointerId: number;
@@ -500,6 +517,7 @@ export class HouseScene {
     y: number;
   } | null) => void;
   public onFixtureMove?: (id: string, edit: HouseLightEdit) => void;
+  public onFurnitureMove?: (id: string, pos: { x: number; z: number; yaw: number }) => void;
   public onFixtureDelete?: (id: string) => void;
   public onMeasureCursor?: (point: { x: number; y: number; z: number } | null) => void;
   public onMeasureScreen?: (screen: {
@@ -1471,19 +1489,19 @@ export class HouseScene {
   }
 
   private onGlobalPointerMove = (e: PointerEvent) => {
-    if (this.draggingSlot || this.draggingRoom || this.draggingFixture) {
+    if (this.draggingSlot || this.draggingRoom || this.draggingFixture || this.draggingFurniture) {
       this.handlePointerMove(e);
     }
   };
 
   private onGlobalPointerUp = (e: PointerEvent) => {
-    if (this.draggingSlot || this.draggingRoom || this.draggingFixture) {
+    if (this.draggingSlot || this.draggingRoom || this.draggingFixture || this.draggingFurniture) {
       this.handlePointerUp(e);
     }
   };
 
   private onGlobalKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && (this.draggingSlot || this.draggingRoom || this.draggingFixture)) {
+    if (e.key === 'Escape' && (this.draggingSlot || this.draggingRoom || this.draggingFixture || this.draggingFurniture)) {
       this.cancelActiveDrag();
     }
   };
@@ -1614,6 +1632,28 @@ export class HouseScene {
     const rect = this.container.getBoundingClientRect();
     this.mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     this.mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+    if (this.draggingFurniture && !this.outsideShell()) {
+      const drag = this.draggingFurniture;
+      const pt = this.roomPointAt(e.clientX, e.clientY, drag.startY);
+      if (pt) {
+        const dx = pt.x - drag.startPt.x;
+        const dz = pt.z - drag.startPt.z;
+        const rawX = Math.round((drag.startX + dx) * 20) / 20;
+        const rawZ = Math.round((drag.startZ + dz) * 20) / 20;
+        const { hx, hz } = this.roomLimits(drag.startY);
+        const clampedX = Math.max(-hx + drag.halfW, Math.min(hx - drag.halfW, rawX));
+        const clampedZ = Math.max(-hz + drag.halfD, Math.min(hz - drag.halfD, rawZ));
+        drag.group.position.set(clampedX, drag.startY, clampedZ);
+        if (Math.abs(clampedX - drag.startX) > 0.01 || Math.abs(clampedZ - drag.startZ) > 0.01) {
+          drag.hasMoved = true;
+        }
+        drag.currentX = clampedX;
+        drag.currentZ = clampedZ;
+        this.requestRender();
+      }
+      return;
+    }
 
     if (this.draggingRoom && !this.outsideShell()) {
       const pt = this.roomPointAt(e.clientX, e.clientY, this.draggingRoom.startY);
@@ -1824,6 +1864,22 @@ export class HouseScene {
       if (drag.hasMoved) this.onFixtureMove?.(drag.id, drag.currentEdit);
       return;
     }
+    if (this.draggingFurniture) {
+      const drag = this.draggingFurniture;
+      this.draggingFurniture = null;
+      this.controls.enabled = true;
+      this.container.style.cursor = 'grab';
+      this.detachGlobalDragListeners();
+      this.onDragStateChange?.(false);
+      if (drag.hasMoved) {
+        this.onFurnitureMove?.(drag.id, {
+          x: drag.currentX,
+          z: drag.currentZ,
+          yaw: drag.group.rotation.y
+        });
+      }
+      return;
+    }
     if (this.draggingRoom) {
       this.finishRoomDrag(true);
       this.draggingRoom = null;
@@ -1895,6 +1951,13 @@ export class HouseScene {
       this.controls.enabled = true;
       this.updateFixtureSelectionBox();
       this.container.style.cursor = 'grab';
+    }
+    if (this.draggingFurniture) {
+      const drag = this.draggingFurniture;
+      drag.group.position.set(drag.startX, drag.startY, drag.startZ);
+      this.draggingFurniture = null;
+      this.controls.enabled = true;
+      this.container.style.cursor = 'default';
     }
     if (this.draggingRoom) {
       this.finishRoomDrag(false);
@@ -2112,6 +2175,64 @@ export class HouseScene {
     this.mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
     this.raycaster.setFromCamera(this.mouse, this.camera);
+
+    // Movable staged furniture in Interior mode (click & drag to reposition, R to rotate)
+    if (
+      !this.outsideShell()
+      && this.currentConfig.interactionMode === 'default'
+      && this.walkthroughFurniture.visible
+      && this.walkthroughFurniture.children.length > 0
+      && !this.loftCutaway()
+    ) {
+      const findMovableFurniture = (obj: THREE.Object3D): THREE.Group | null => {
+        let cur: THREE.Object3D | null = obj;
+        while (cur && cur !== this.walkthroughFurniture) {
+          if (cur instanceof THREE.Group && typeof cur.userData?.furnitureId === 'string') {
+            return cur;
+          }
+          cur = cur.parent;
+        }
+        return null;
+      };
+      const nonRug: THREE.Object3D[] = [];
+      const rugs: THREE.Object3D[] = [];
+      for (const child of this.walkthroughFurniture.children) {
+        if (typeof child.userData?.furnitureId !== 'string') continue;
+        if (child.userData.furnitureId === 'living_rug') rugs.push(child);
+        else nonRug.push(child);
+      }
+      const furnHits = this.raycaster.intersectObjects(nonRug, true);
+      const hitObj = furnHits[0]?.object ?? this.raycaster.intersectObjects(rugs, true)[0]?.object ?? null;
+      const furnGroup = hitObj ? findMovableFurniture(hitObj) : null;
+      if (furnGroup) {
+        const fid = String(furnGroup.userData.furnitureId);
+        this.selectedFurnitureId = fid;
+        const size = (furnGroup.userData.furnitureSize as { w: number; d: number } | undefined) ?? { w: 0.8, d: 0.8 };
+        const pt = this.roomPointAt(e.clientX, e.clientY, furnGroup.position.y);
+        if (pt) {
+          this.draggingFurniture = {
+            id: fid,
+            group: furnGroup,
+            pointerId: e.pointerId,
+            startX: furnGroup.position.x,
+            startZ: furnGroup.position.z,
+            currentX: furnGroup.position.x,
+            currentZ: furnGroup.position.z,
+            startY: furnGroup.position.y,
+            startPt: pt,
+            halfW: Math.min(0.6, size.w / 2),
+            halfD: Math.min(0.6, size.d / 2),
+            hasMoved: false
+          };
+          this.container.style.cursor = 'grabbing';
+          this.controls.enabled = false;
+          this.attachGlobalDragListeners();
+          this.onDragStateChange?.(true);
+          e.stopPropagation();
+          return;
+        }
+      }
+    }
 
     // A room surface always means move. Resizing lives in the placed-room list.
     if (!this.outsideShell() && this.currentConfig.interactionMode === 'default' && this.interiorGroup.children.length > 0) {
@@ -9847,6 +9968,15 @@ export class HouseScene {
       this.requestRender();
       return;
     }
+    if (config.furnitureOverrides !== undefined && Object.keys(config).length === 1) {
+      this.currentConfig.furnitureOverrides = config.furnitureOverrides;
+      if (this.walkthroughFurniture.visible && !this.draggingFurniture) {
+        this.stageWalkthroughFurniture();
+        this.walkthroughFurniture.visible = true;
+      }
+      this.requestRender();
+      return;
+    }
     Object.assign(this.currentConfig, config);
     if (config.daylightMode) {
       this.daylightMode = config.daylightMode;
@@ -10306,7 +10436,31 @@ export class HouseScene {
     const hx = shell.widthM / 2 - inset;
     const hz = shell.depthM / 2 - inset;
     const floorBounds = { minX: -hx, maxX: hx, minZ: -hz, maxZ: hz };
-    const place = (model: THREE.Group, placement: FurniturePlacement, y: number) => {
+    const overrides = this.currentConfig.furnitureOverrides ?? {};
+    const applyOverrideOrDefault = (
+      model: THREE.Group,
+      furnitureId: string,
+      defaultX: number,
+      y: number,
+      defaultZ: number,
+      defaultYaw: number,
+      sizeW: number,
+      sizeD: number
+    ) => {
+      const ov = overrides[furnitureId];
+      model.userData.furnitureId = furnitureId;
+      model.userData.furnitureSize = { w: sizeW, d: sizeD };
+      model.position.set(ov ? ov.x : defaultX, y, ov ? ov.z : defaultZ);
+      model.rotation.y = ov ? ov.yaw : defaultYaw;
+      this.walkthroughFurniture.add(model);
+      return model.position;
+    };
+    const place = (model: THREE.Group, placement: FurniturePlacement, y: number, furnitureId?: string) => {
+      if (furnitureId) {
+        const fw = Math.max(0.4, placement.footprint.maxX - placement.footprint.minX);
+        const fd = Math.max(0.4, placement.footprint.maxZ - placement.footprint.minZ);
+        return applyOverrideOrDefault(model, furnitureId, placement.x, y, placement.z, placement.yaw, fw, fd);
+      }
       model.position.set(placement.x, y, placement.z);
       model.rotation.y = placement.yaw;
       this.walkthroughFurniture.add(model);
@@ -10321,7 +10475,7 @@ export class HouseScene {
           ?? findWallFurniture(floorBounds, obstacles, width, 0.62, 0.72, walls);
         if (!kitchen) continue;
         const underWindow = this.openingAboveFurniture(kitchen);
-        place(kitchenModel(width, 0.59, underWindow ? 1.37 : 2.18, !underWindow), kitchen, INTERIOR_FLOOR_TOP);
+        place(kitchenModel(width, 0.59, underWindow ? 1.37 : 2.18, !underWindow), kitchen, INTERIOR_FLOOR_TOP, 'staged_kitchen');
         obstacles.push(kitchen.footprint);
         break;
       }
@@ -10382,9 +10536,16 @@ export class HouseScene {
         const ceilingUnderLoft = Math.max(1.6, fl.yTop - LOFT_JOIST - INTERIOR_FLOOR_TOP);
         const storage = underStairStorageModel(run, rise, fl.width, climbSign, tailExt, ceilingUnderLoft);
         const midX = (fl.xBottom + fl.xTop) / 2;
-        storage.position.set(midX * cosR + fl.z * sinR, INTERIOR_FLOOR_TOP, -midX * sinR + fl.z * cosR);
-        storage.rotation.y = fl.rotY;
-        this.walkthroughFurniture.add(storage);
+        applyOverrideOrDefault(
+          storage,
+          'under_stair_storage',
+          midX * cosR + fl.z * sinR,
+          INTERIOR_FLOOR_TOP,
+          -midX * sinR + fl.z * cosR,
+          fl.rotY,
+          run + tailExt,
+          fl.width
+        );
         obstacles.push(boxBounds(localBox(storage), 0.06));
       }
     }
@@ -10425,7 +10586,17 @@ export class HouseScene {
       if (child.userData.type === 'staircase') hardObstacles.push(boxBounds(localBox(child), 0.14));
     });
 
-    const fullLounge = findWallFurniture(floorBounds, obstacles, 2.83, 2.02, 0.43, ['right', 'left', 'back', 'front']);
+    // Strongly prefer placing the living room sofa along the solid outer side walls ('right' / 'left')
+    // so the seating faces into the room and stays clear of front sliding glass doors.
+    const sideFullWall =
+      findWallFurniture(floorBounds, obstacles, 2.75, 1.95, 0.35, ['right', 'left'])
+      ?? findWallFurniture(floorBounds, hardObstacles, 2.75, 1.95, 0.22, ['right', 'left']);
+    const sideCompactWall = sideFullWall
+      ? null
+      : (findWallFurniture(floorBounds, obstacles, 1.85, 1.55, 0.25, ['right', 'left'])
+        ?? findWallFurniture(floorBounds, hardObstacles, 1.85, 1.55, 0.18, ['right', 'left']));
+    const fullLounge = sideFullWall
+      ?? findWallFurniture(floorBounds, obstacles, 2.83, 2.02, 0.43, ['back', 'front']);
     const overlapArea = (a: RoomBounds, b: RoomBounds) => {
       const ox = Math.max(0, Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX));
       const oz = Math.max(0, Math.min(a.maxZ, b.maxZ) - Math.max(a.minZ, b.minZ));
@@ -10439,10 +10610,10 @@ export class HouseScene {
     ): (FurniturePlacement & { isFull: boolean }) | null => {
       const step = 0.15;
       const orientations: { yaw: number; bw: number; bd: number }[] = [
-        { yaw: 0, bw: wM, bd: dM },
-        { yaw: Math.PI, bw: wM, bd: dM },
+        { yaw: -Math.PI / 2, bw: dM, bd: wM },
         { yaw: Math.PI / 2, bw: dM, bd: wM },
-        { yaw: -Math.PI / 2, bw: dM, bd: wM }
+        { yaw: 0, bw: wM, bd: dM },
+        { yaw: Math.PI, bw: wM, bd: dM }
       ];
       let best: { x: number; z: number; yaw: number; bw: number; bd: number; overlap: number; score: number } | null = null;
       for (const orient of orientations) {
@@ -10484,7 +10655,7 @@ export class HouseScene {
       };
     };
 
-    const wallCompact = fullLounge ? null : findWallFurniture(floorBounds, obstacles, 1.67, 1.53, 0.32);
+    const wallCompact = fullLounge ? null : (sideCompactWall ?? findWallFurniture(floorBounds, obstacles, 1.67, 1.53, 0.32));
     const openLounge = fullLounge || wallCompact
       ? null
       : (findOpenFloorLounge(2.65, 1.9, obstacles)
@@ -10497,21 +10668,59 @@ export class HouseScene {
     const useFullLounge = Boolean(fullLounge || openLounge?.isFull);
     let living: THREE.Vector3 | undefined;
     if (lounge) {
-      const group = new THREE.Group();
-      group.name = 'Furnished living area';
-      const sofa = seatingModel(useFullLounge ? 1.83 : 1.61, 0.78);
-      sofa.position.set(useFullLounge ? -0.44 : 0, 0, useFullLounge ? -0.58 : -0.37);
-      const table = coffeeTableModel();
-      table.position.set(useFullLounge ? -0.34 : 0, 0, useFullLounge ? 0.5 : 0.47);
-      const rug = rugModel(useFullLounge ? 2.6 : 1.62, useFullLounge ? 1.85 : 1.44);
-      group.add(sofa, table, rug);
+      // Transform local lounge piece offsets into house-local coords so every piece is individually movable
+      const cosL = Math.cos(lounge.yaw);
+      const sinL = Math.sin(lounge.yaw);
+      const toHouse = (lx: number, lz: number, localYaw = 0) => ({
+        x: lounge.x + lx * cosL + lz * sinL,
+        z: lounge.z - lx * sinL + lz * cosL,
+        yaw: lounge.yaw + localYaw
+      });
+
+      const rugW = useFullLounge ? 2.6 : 1.62;
+      const rugD = useFullLounge ? 1.85 : 1.44;
+      const rugAt = toHouse(0, 0);
+      applyOverrideOrDefault(rugModel(rugW, rugD), 'living_rug', rugAt.x, INTERIOR_FLOOR_TOP, rugAt.z, rugAt.yaw, rugW, rugD);
+
+      const sofaW = useFullLounge ? 1.83 : 1.61;
+      const sofaAt = toHouse(useFullLounge ? -0.44 : 0, useFullLounge ? -0.58 : -0.37);
+      const sofaPos = applyOverrideOrDefault(
+        seatingModel(sofaW, 0.78),
+        'living_sofa',
+        sofaAt.x,
+        INTERIOR_FLOOR_TOP,
+        sofaAt.z,
+        sofaAt.yaw,
+        sofaW,
+        0.78
+      );
+
+      const tableAt = toHouse(useFullLounge ? -0.34 : 0, useFullLounge ? 0.5 : 0.47);
+      applyOverrideOrDefault(
+        coffeeTableModel(),
+        'living_table',
+        tableAt.x,
+        INTERIOR_FLOOR_TOP,
+        tableAt.z,
+        tableAt.yaw,
+        0.75,
+        0.46
+      );
+
       if (useFullLounge) {
-        const chair = seatingModel(0.74, 0.76, true);
-        chair.position.set(0.84, 0, 0.36);
-        chair.rotation.y = -1.8;
-        group.add(chair);
+        const chairAt = toHouse(0.84, 0.36, -1.8);
+        applyOverrideOrDefault(
+          seatingModel(0.74, 0.76, true),
+          'living_chair',
+          chairAt.x,
+          INTERIOR_FLOOR_TOP,
+          chairAt.z,
+          chairAt.yaw,
+          0.74,
+          0.76
+        );
       }
-      living = place(group, lounge, INTERIOR_FLOOR_TOP);
+      living = sofaPos;
     }
 
     let loftBed: THREE.Vector3 | undefined;
@@ -10530,7 +10739,7 @@ export class HouseScene {
         };
         const bed = findWallFurniture(bounds, loftObstacles, 1.0, 1.92, 0.32, ['back', 'front', 'left', 'right'], hasHeadroom);
         if (!bed) continue;
-        loftBed = place(bedModel(1, 1.92, 0.6, true), bed, panel.max.y);
+        loftBed = place(bedModel(1, 1.92, 0.6, true), bed, panel.max.y, 'loft_bed');
         break;
       }
     }
@@ -11396,6 +11605,12 @@ export class HouseScene {
       this.innerWallsGroup.visible = showInner;
       this.loftGroup.visible = true;
       this.dimensionsGroup.visible = false;
+      if (this.currentConfig.stageWalkthroughHome) {
+        if (this.walkthroughFurniture.children.length === 0) {
+          this.stageWalkthroughFurniture();
+        }
+        this.walkthroughFurniture.visible = true;
+      }
 
       if (this.currentConfig.interiorView) this.frameInterior();
       else this.frameCamera(0, 7.5, 4.0, 0, 1.2, 0);
@@ -11407,6 +11622,9 @@ export class HouseScene {
       this.innerWallsGroup.visible = showInner;
       this.loftGroup.visible = true;
       this.dimensionsGroup.visible = this.currentConfig.showDimensions;
+      if (!this.walkthrough?.active) {
+        this.walkthroughFurniture.visible = false;
+      }
 
       if (this.currentConfig.roofView) this.frameCamera(0, 10, 8, 0, 2.5, 0);
       else this.frameOutsideStart();
@@ -12315,6 +12533,40 @@ export class HouseScene {
   }
 
   private onWalkthroughKeyDown = (e: KeyboardEvent) => {
+    // Allow rotating selected interior furniture with 'R' key in Interior mode
+    if (
+      !this.walkthrough?.active
+      && !this.outsideShell()
+      && this.selectedFurnitureId
+      && (e.key === 'r' || e.key === 'R')
+      && !e.metaKey
+      && !e.ctrlKey
+      && !e.altKey
+    ) {
+      const target = e.target as HTMLElement | null;
+      if (
+        !target
+        || (target.tagName !== 'INPUT'
+          && target.tagName !== 'TEXTAREA'
+          && target.tagName !== 'SELECT'
+          && !target.isContentEditable)
+      ) {
+        const furn = this.walkthroughFurniture.children.find(
+          (c) => c.userData?.furnitureId === this.selectedFurnitureId
+        );
+        if (furn) {
+          e.preventDefault();
+          furn.rotation.y += Math.PI / 4;
+          this.onFurnitureMove?.(this.selectedFurnitureId, {
+            x: furn.position.x,
+            z: furn.position.z,
+            yaw: furn.rotation.y
+          });
+          this.requestRender();
+          return;
+        }
+      }
+    }
     if (!this.walkthrough?.active || !this.walkthrough.enteredInterior) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (
@@ -12993,7 +13245,7 @@ export class HouseScene {
       this.cameraFlight || this.ghostFlight || this.shellFlight || walkthroughRunning || this.walkFlight || keyboardWalking || saunaDoorMoving
     );
     const activeInteraction = Boolean(
-      this.draggingRoom || this.draggingSlot || this.draggingFixture || this.measuring
+      this.draggingRoom || this.draggingSlot || this.draggingFixture || this.draggingFurniture || this.measuring
     );
 
     if (!controlsMoved && !animating && !activeInteraction && !this.needsRender) {

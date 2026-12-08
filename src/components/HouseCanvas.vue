@@ -706,6 +706,7 @@ onMounted(() => {
       roofCovering: store.roofCovering,
       hasLoft: store.hasLoft,
       stageWalkthroughHome: !['size-sauna', 'size-shed', 'size-garage'].includes(store.selectedSizeId),
+      furnitureOverrides: store.furnitureOverrides,
       loftCount: store.loftCount,
       loftPlacement: store.loftPlacement,
       loftAreaSqMeters: store.selectedLoftSize,
@@ -858,6 +859,9 @@ onMounted(() => {
     };
     engine.onFixtureMove = (id, edit) => {
       store.moveHouseLight(id, edit);
+    };
+    engine.onFurnitureMove = (id, pos) => {
+      store.setFurnitureOverride(id, pos);
     };
     engine.onFixtureDelete = (id) => {
       store.deleteHouseLight(id);
@@ -1096,6 +1100,14 @@ watch(
 
 // Watch dimensions & wall thickness
 watch(
+  () => store.furnitureOverrides,
+  (overrides) => {
+    engine?.updateConfig({ furnitureOverrides: overrides });
+  },
+  { deep: true }
+);
+
+watch(
   [() => store.dimensions, () => store.wallThicknessMm] as const,
   ([dims, wallThicknessMm]) => {
     engine?.updateConfig({
@@ -1121,6 +1133,7 @@ watch(
     engine?.updateConfig({
       concreteBase: id === 'size-paabyggnad',
       stageWalkthroughHome: !['size-sauna', 'size-shed', 'size-garage'].includes(id),
+      furnitureOverrides: store.furnitureOverrides,
       concreteWidthMm: width,
       concreteDepthMm: depth,
       concreteHeightMm: height,
