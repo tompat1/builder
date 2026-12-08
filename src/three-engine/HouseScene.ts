@@ -10528,8 +10528,31 @@ export class HouseScene {
     }
 
     // Built-in stepped Scandinavian storage tucked cleanly under straight loft stairs,
-    // extending flush to any adjacent room wall (e.g. bathroom wall) or loft landing boundary
-    const groundRoomBoxes = rooms.filter((room) => !isLoftRoom(room.position.y)).map(roomBounds);
+    // extending flush to any adjacent room wall while staying strictly clear of room doorways (e.g. bathroom door)
+    const groundRoomsForStair = rooms.filter((room) => !isLoftRoom(room.position.y));
+    const groundRoomBoxes = groundRoomsForStair.map(roomBounds);
+    const roomDoorClearances: RoomBounds[] = [];
+    for (const room of groundRoomsForStair) {
+      if (room.userData.wallsVisible === false) continue;
+      const dSide = room.userData.doorSide as 'front' | 'back' | 'left' | 'right' | null | undefined;
+      if (!dSide) continue;
+      const rw = Number(room.userData.w);
+      const rd = Number(room.userData.d);
+      const rx = room.position.x;
+      const rz = room.position.z;
+      const halfDoor = 0.52; // 0.80 m door + 0.12 m jamb/swing clearance each side
+      const proj = 0.95;
+      if (dSide === 'front') {
+        roomDoorClearances.push({ minX: rx - halfDoor, maxX: rx + halfDoor, minZ: rz + rd / 2 - 0.1, maxZ: rz + rd / 2 + proj });
+      } else if (dSide === 'back') {
+        roomDoorClearances.push({ minX: rx - halfDoor, maxX: rx + halfDoor, minZ: rz - rd / 2 - proj, maxZ: rz - rd / 2 + 0.1 });
+      } else if (dSide === 'left') {
+        roomDoorClearances.push({ minX: rx - rw / 2 - proj, maxX: rx - rw / 2 + 0.1, minZ: rz - halfDoor, maxZ: rz + halfDoor });
+      } else if (dSide === 'right') {
+        roomDoorClearances.push({ minX: rx + rw / 2 - 0.1, maxX: rx + rw / 2 + proj, minZ: rz - halfDoor, maxZ: rz + halfDoor });
+      }
+    }
+    const stairTailBlockers = [...groundRoomBoxes, ...roomDoorClearances];
     for (const fl of stairFlights) {
       const run = Math.abs(fl.xTop - fl.xBottom);
       const rise = fl.yTop - fl.yBottom;
@@ -10563,14 +10586,14 @@ export class HouseScene {
           ? Math.max(0, localFloor.maxX - fl.xTop - 0.02)
           : Math.max(0, fl.xTop - localFloor.minX - 0.02);
         let hitRoomWall = false;
-        for (const rb of groundRoomBoxes) {
+        for (const rb of stairTailBlockers) {
           const lrb = toStairLocal(rb);
           if (lrb.maxZ <= stairZMin || lrb.minZ >= stairZMax) continue;
           const dist = climbSign >= 0
             ? lrb.minX - fl.xTop - 0.02
             : fl.xTop - lrb.maxX - 0.02;
-          if (dist >= 0 && dist < maxExtension) {
-            maxExtension = dist;
+          if (dist < maxExtension && dist > -0.6) {
+            maxExtension = Math.max(0, dist);
             hitRoomWall = true;
           }
         }
