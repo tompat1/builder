@@ -24,6 +24,7 @@ import {
 } from '../outside/terrace';
 import { addTerraceCabin } from './terraceBuilding';
 import { addTerraceHotTub } from './terraceHotTub';
+import { connectedSaunaDoorOpenValue } from './saunaFixtures';
 import { computeDoorCanopyLayout, isDoorCoveredByAddition } from '../outside/canopy';
 import {
   acceptFasciaTrimColor,
@@ -5153,6 +5154,13 @@ export class HouseScene {
 
       if (terrace.building === 'sauna' && houseDoorSpec?.slotId) {
         const slotId = houseDoorSpec.slotId;
+        const connectedDoorRig = this.doorRigs.get(slotId);
+        if (connectedDoorRig?.kind === 'hinged') {
+          connectedDoorRig.openValue = connectedSaunaDoorOpenValue(
+            connectedDoorRig.closedValue,
+            connectedDoorRig.openValue
+          );
+        }
         const shell = this.timberShell();
         const cosW = Math.cos(door.rotY);
         const sinW = Math.sin(door.rotY);

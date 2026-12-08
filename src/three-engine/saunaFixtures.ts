@@ -19,6 +19,15 @@ export function saunaBenchSlatLayout(
 
 export type SaunaDoorNormal = 'x' | 'z';
 
+/**
+ * House wall doors normally swing toward local +Z (outside). A sauna attached
+ * to that wall occupies the outside space, so its connecting door must use the
+ * opposite sweep and open back into the house instead of across the sauna.
+ */
+export function connectedSaunaDoorOpenValue(closedValue: number, openValue: number): number {
+  return closedValue + Math.abs(openValue - closedValue);
+}
+
 export interface SaunaDoorFrameRail {
   size: [number, number, number];
   yOffset: number;

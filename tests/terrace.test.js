@@ -13,7 +13,11 @@ import {
   terraceRoofSpec,
   terracesFromLegacy
 } from '../src/outside/terrace.ts';
-import { saunaBenchSlatLayout, saunaDoorFrameLayout } from '../src/three-engine/saunaFixtures.ts';
+import {
+  connectedSaunaDoorOpenValue,
+  saunaBenchSlatLayout,
+  saunaDoorFrameLayout
+} from '../src/three-engine/saunaFixtures.ts';
 
 test('a door deck and a full covered side keep their catalog prices', () => {
   assert.equal(terracePrice({ side: 'front', depth: 1.8, span: 'door', roof: false }), 28400);
@@ -217,6 +221,11 @@ test('a sauna has finished slatted benches and an open door frame', () => {
   for (const rail of frameRails) {
     assert.ok(rail.size.filter((dimension) => dimension <= 0.05).length >= 2);
   }
+});
+
+test('a connected sauna door swings into the house instead of obstructing the sauna', () => {
+  assert.equal(connectedSaunaDoorOpenValue(0, -Math.PI * 0.56), Math.PI * 0.56);
+  assert.ok(Math.abs(connectedSaunaDoorOpenValue(0.2, -1.2) - 1.6) < 1e-9);
 });
 
 test('sauna heater sits in the window corner opposite the benches, clear of the door', async () => {
