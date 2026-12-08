@@ -10739,6 +10739,7 @@ export class HouseScene {
             : Math.min(clearance(minZ), clearance(maxZ)) >= 0.66;
         };
         const bedSizes: [number, number][] = [
+          [1.6, 2.0],
           [1.4, 2.0],
           [1.2, 2.0],
           [1.0, 1.92]
@@ -11019,7 +11020,21 @@ export class HouseScene {
     setInteriorLightingLayer(newRoom);
     this.paintRoomSelection();
     this.syncLoftPresentation();
+    this.refreshStagedFurniture();
     this.requestRender();
+  }
+
+  private refreshStagedFurniture() {
+    if (
+      !this.currentConfig.stageWalkthroughHome
+      || this.currentConfig.viewMode === 'blueprint'
+      || this.currentConfig.framingWalkthrough
+    ) {
+      this.walkthroughFurniture.visible = false;
+      return;
+    }
+    this.stageWalkthroughFurniture();
+    this.walkthroughFurniture.visible = true;
   }
 
   public removeRoom(roomId: string) {
@@ -11033,6 +11048,7 @@ export class HouseScene {
     }
     if (this.selectedRoomId === roomId) this.selectedRoomId = null;
     this.paintRoomSelection();
+    this.refreshStagedFurniture();
     this.requestRender();
   }
 
