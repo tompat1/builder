@@ -513,16 +513,15 @@ test('terraceRoofSpec clamps deep sun decks to standard max 3.6 m rafter span an
   assert.equal(compact.postWidth, 0.095);
 });
 
-test('connected house-door sauna puts benches on viewer left, heater in right outer corner, and adds an outside door on the right wall', async () => {
+test('connected house-door sauna puts benches on viewer right, heater in left outer corner, outside door on yard wall, and window on left wall', async () => {
   const { readFileSync } = await import('node:fs');
   const { saunaHeaterUV } = await import('../src/outside/terrace.ts');
 
-  // Viewer looking from house (z=0) toward yard (+Z): viewer left is cabin 'right' (+X), viewer right is cabin 'left' (-X)
-  const heater = saunaHeaterUV({ bench: 'right', window: 'yard', door: 'house' });
-  assert.ok(heater.u < 0.3 && heater.v > 0.7, 'Heater sits in the right outer corner (u=0.16, v=0.84)');
+  // Viewer looking from house (z=0) toward yard (+Z): viewer right is cabin 'left' (-X), viewer left is cabin 'right' (+X)
+  const heater = saunaHeaterUV({ bench: 'left', window: 'right', door: 'house' });
+  assert.ok(heater.u > 0.7 && heater.v > 0.7, 'Heater sits in the left outer corner (u=0.84, v=0.84)');
 
   const cabinSrc = readFileSync(new URL('../src/three-engine/terraceBuilding.ts', import.meta.url), 'utf8');
-  assert.match(cabinSrc, /bench:\s*'right'\s*as\s*CabinWall,\s*window:\s*'yard'\s*as\s*CabinWall,\s*door:\s*'house'\s*as\s*CabinWall/);
-  assert.match(cabinSrc, /if\s*\(sauna\s*&&\s*houseDoor\s*&&\s*!doorWallIds\.includes\('left'\)\)/);
-  assert.match(cabinSrc, /const preferNearHouse = Boolean\(sauna && houseDoor && wallId === 'left'\)/);
+  assert.match(cabinSrc, /bench:\s*'left'\s*as\s*CabinWall,\s*window:\s*'right'\s*as\s*CabinWall,\s*door:\s*'house'\s*as\s*CabinWall/);
+  assert.match(cabinSrc, /if\s*\(sauna\s*&&\s*houseDoor\s*&&\s*!doorWallIds\.includes\('yard'\)\)/);
 });

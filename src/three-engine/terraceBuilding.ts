@@ -142,7 +142,7 @@ export function addTerraceCabin(group: THREE.Group, options: TerraceCabinOptions
   const yardZ = outward * bD;
 
   let facing = sauna && houseDoor
-    ? { bench: 'right' as CabinWall, window: 'yard' as CabinWall, door: 'house' as CabinWall }
+    ? { bench: 'left' as CabinWall, window: 'right' as CabinWall, door: 'house' as CabinWall }
     : (sauna && turn ? saunaFacing(turn, isLeft) : saunaFacing(0, isLeft));
   if (sauna && doorWallOpt) {
     facing = { ...facing, door: doorWallOpt };
@@ -150,11 +150,11 @@ export function addTerraceCabin(group: THREE.Group, options: TerraceCabinOptions
   const walls = cabinWalls(x0, x1, houseZ, yardZ, outward, bD, topAt, yardTop);
 
   const doorWallIds: CabinWall[] = [facing.door];
-  // Connected sauna: add an outside door in the right sauna wall (viewer's right = cabin 'left' wall)
-  if (sauna && houseDoor && !doorWallIds.includes('left')) {
-    doorWallIds.push('left');
+  // Connected sauna: outside door straight ahead on the outer ('yard') wall
+  if (sauna && houseDoor && !doorWallIds.includes('yard')) {
+    doorWallIds.push('yard');
   }
-  if (sauna && yardDoor && facing.door !== 'yard') doorWallIds.push('yard');
+  if (sauna && yardDoor && facing.door !== 'yard' && !doorWallIds.includes('yard')) doorWallIds.push('yard');
 
   // Window holes — skip walls that already carry a door unless we can split the span.
   const windowHoles: Partial<Record<CabinWall, WallHole | null>> = {};
@@ -193,14 +193,15 @@ export function addTerraceCabin(group: THREE.Group, options: TerraceCabinOptions
     const targetAlong =
       isPrimary && wallId === 'house' && houseDoor
         ? houseDoor.along
-        : doorWallIds.length > 1 && wallId === 'yard'
-          ? wallFractionAlong(walls[wallId], 0.72)
-          : windowHoles[wallId]
+        : sauna && houseDoor && wallId === 'yard' && !windowHoles[wallId]
+          ? wallFractionAlong(walls[wallId], 0.48)
+          : doorWallIds.length > 1 && wallId === 'yard'
             ? wallFractionAlong(walls[wallId], 0.72)
-            : undefined;
+            : windowHoles[wallId]
+              ? wallFractionAlong(walls[wallId], 0.72)
+              : undefined;
     const targetWidth = isPrimary && wallId === 'house' && houseDoor ? houseDoor.width : undefined;
-    const preferNearHouse = Boolean(sauna && houseDoor && wallId === 'left');
-    const hole = openingOn(walls[wallId], 'door', bD, deckTop, outward, openFront, targetAlong, targetWidth, 'standard', 'standard', preferNearHouse);
+    const hole = openingOn(walls[wallId], 'door', bD, deckTop, outward, openFront, targetAlong, targetWidth);
     if (hole) doorOpenings.push({ wall: wallId, hole });
   }
 
