@@ -370,7 +370,7 @@ export function loftSupportPostZs(args: {
   if (openingDepth <= 0.01) {
     const zMin = -halfD + endInset;
     const zMax = halfD - endInset;
-    zs.push(zMin, zMax);
+    // Exterior walls support both beam ends via wall pockets/hangers; only add mid-span posts if span > maxSpan
     addSpanWithMidPosts(zMin, zMax);
     return zs.sort((a, b) => a - b);
   }
@@ -380,7 +380,7 @@ export function loftSupportPostZs(args: {
     const zMax = halfD - endInset;
     const zLeft = -openingDepth / 2;
     const zRight = openingDepth / 2;
-    zs.push(zMin, zLeft, zRight, zMax);
+    zs.push(zLeft, zRight);
     addSpanWithMidPosts(zMin, zLeft);
     addSpanWithMidPosts(zRight, zMax);
     return zs.sort((a, b) => a - b);
@@ -389,7 +389,9 @@ export function loftSupportPostZs(args: {
   const stairEndSign = stairPos === 'back' ? -1 : 1;
   const cornerZ = stairEndSign * (halfD - openingDepth);
   const farWallZ = -stairEndSign * (halfD - endInset);
-  zs.push(cornerZ, farWallZ);
+  // Support the cantilevered stair-opening corner and any long span (> maxSpan);
+  // the far end bears directly into the exterior wall framing (no redundant pillar against the outer wall).
+  zs.push(cornerZ);
   addSpanWithMidPosts(cornerZ, farWallZ);
   return zs.sort((a, b) => a - b);
 }

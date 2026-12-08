@@ -79,18 +79,18 @@ test('ground-floor interior mode locks the loft, and loft mode locks the ground-
   assert.equal(canSelectInteriorRoom(INTERIOR_FLOOR_TOP, 'insida', true), false);
 });
 
-test('loftSupportPostZs places glulam support columns under the stair-opening corner, wall ends, and long spans', () => {
-  // Front stair opening on a 4.6 m loft depth: stair corner + far wall end + mid-span post if span > 3.4 m
+test('loftSupportPostZs places glulam support columns under stair-opening corners and long spans without redundant outer-wall pillars', () => {
+  // Front stair opening on a 4.6 m loft depth: stair corner + mid-span post if span > 3.4 m (outer wall bears its own beam end)
   const frontPosts = loftSupportPostZs({
     loftD: 4.6,
     openingDepth: 1.0,
     stairPos: 'front'
   });
   assert.ok(frontPosts.some((z) => Math.abs(z - 1.3) < 1e-6), 'Supports cantilevered stair-opening corner at z = +1.3 m');
-  assert.ok(frontPosts.some((z) => Math.abs(z - (-2.3 + 0.045)) < 1e-6), 'Supports far wall end');
-  assert.equal(frontPosts.length, 3, 'Adds intermediate column when remaining span (3.6 m) exceeds 3.4 m');
+  assert.ok(!frontPosts.some((z) => Math.abs(z - (-2.3 + 0.045)) < 1e-6), 'Omits redundant pillar pressed against the outer wall');
+  assert.equal(frontPosts.length, 2, 'Stair-opening corner + intermediate column when remaining span (3.6 m) exceeds 3.4 m');
 
-  // Middle stair opening supports both stair corners and both wall ends
+  // Middle stair opening supports both stair corners (outer walls bear both beam ends)
   const midPosts = loftSupportPostZs({
     loftD: 4.6,
     openingDepth: 1.0,
@@ -98,7 +98,7 @@ test('loftSupportPostZs places glulam support columns under the stair-opening co
   });
   assert.ok(midPosts.some((z) => Math.abs(z - (-0.5)) < 1e-6));
   assert.ok(midPosts.some((z) => Math.abs(z - 0.5) < 1e-6));
-  assert.equal(midPosts.length, 4);
+  assert.equal(midPosts.length, 2);
 });
 
 const pulpet = { kind: 'shed', degrees: 12, anchor: 'front', minRear: 2.4 };

@@ -10389,9 +10389,26 @@ export class HouseScene {
       }
     }
 
+    const groundRooms = rooms.filter((room) => !isLoftRoom(room.position.y));
+    const closedGroundRoomBoxes = groundRooms
+      .filter((room) => room.userData.wallsVisible !== false)
+      .map(roomBounds);
+    // Open-plan rooms without partition walls (e.g. an open kitchen zone) only physically occupy
+    // their back/cabinet strip, leaving the rest of the floor open for living room seating.
+    const openKitchenStripBoxes = groundRooms
+      .filter((room) => room.userData.wallsVisible === false)
+      .map((room): RoomBounds => {
+        const b = roomBounds(room);
+        const stripD = Math.min(0.85, b.maxZ - b.minZ);
+        return room.position.z <= 0
+          ? { minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.minZ + stripD }
+          : { minX: b.minX, maxX: b.maxX, minZ: b.maxZ - stripD, maxZ: b.maxZ };
+      });
+
     const hardObstacles: RoomBounds[] = [
-      ...this.walkthroughDoorClearances(0.55),
-      ...groundRoomBoxes
+      ...this.walkthroughDoorClearances(0.45),
+      ...closedGroundRoomBoxes,
+      ...openKitchenStripBoxes
     ];
     for (const child of this.interiorGroup.children) {
       if (child.userData.type === 'utility_core' || child.userData.type === 'interior_wall') {
@@ -10409,35 +10426,44 @@ export class HouseScene {
     });
 
     const fullLounge = findWallFurniture(floorBounds, obstacles, 2.83, 2.02, 0.43, ['right', 'left', 'back', 'front']);
+    const overlapArea = (a: RoomBounds, b: RoomBounds) => {
+      const ox = Math.max(0, Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX));
+      const oz = Math.max(0, Math.min(a.maxZ, b.maxZ) - Math.max(a.minZ, b.minZ));
+      return ox * oz;
+    };
     const findOpenFloorLounge = (
       wM: number,
       dM: number,
-      blockers: RoomBounds[]
+      blockers: RoomBounds[],
+      allowMinimalOverlap = false
     ): (FurniturePlacement & { isFull: boolean }) | null => {
       const step = 0.15;
-      const overlaps = (a: RoomBounds, b: RoomBounds) =>
-        a.minX < b.maxX && a.maxX > b.minX && a.minZ < b.maxZ && a.maxZ > b.minZ;
       const orientations: { yaw: number; bw: number; bd: number }[] = [
         { yaw: 0, bw: wM, bd: dM },
         { yaw: Math.PI, bw: wM, bd: dM },
         { yaw: Math.PI / 2, bw: dM, bd: wM },
         { yaw: -Math.PI / 2, bw: dM, bd: wM }
       ];
-      let best: { x: number; z: number; yaw: number; bw: number; bd: number; score: number } | null = null;
+      let best: { x: number; z: number; yaw: number; bw: number; bd: number; overlap: number; score: number } | null = null;
       for (const orient of orientations) {
         const hw = orient.bw / 2;
         const hd = orient.bd / 2;
         for (let x = floorBounds.minX + hw + 0.12; x <= floorBounds.maxX - hw - 0.12; x += step) {
           for (let z = floorBounds.minZ + hd + 0.12; z <= floorBounds.maxZ - hd - 0.12; z += step) {
             const box: RoomBounds = { minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd };
-            if (blockers.some((o) => overlaps(box, o))) continue;
+            const totalOverlap = blockers.reduce((sum, o) => sum + overlapArea(box, o), 0);
+            if (!allowMinimalOverlap && totalOverlap > 1e-4) continue;
             // Prefer facing toward the center of the house so the sofa opens into the room
             const fx = Math.sin(orient.yaw);
             const fz = Math.cos(orient.yaw);
             const toCenterDot = fx * -x + fz * -z;
             const score = toCenterDot - Math.hypot(x, z) * 0.65;
-            if (!best || score > best.score) {
-              best = { x, z, yaw: orient.yaw, bw: orient.bw, bd: orient.bd, score };
+            if (
+              !best
+              || totalOverlap < best.overlap - 1e-4
+              || (Math.abs(totalOverlap - best.overlap) <= 1e-4 && score > best.score)
+            ) {
+              best = { x, z, yaw: orient.yaw, bw: orient.bw, bd: orient.bd, overlap: totalOverlap, score };
             }
           }
         }
@@ -10463,9 +10489,10 @@ export class HouseScene {
       ? null
       : (findOpenFloorLounge(2.65, 1.9, obstacles)
         ?? findOpenFloorLounge(2.1, 1.55, obstacles)
-        ?? findOpenFloorLounge(1.65, 1.38, obstacles)
+        ?? findOpenFloorLounge(2.65, 1.9, hardObstacles)
         ?? findOpenFloorLounge(2.1, 1.55, hardObstacles)
-        ?? findOpenFloorLounge(1.65, 1.38, hardObstacles));
+        ?? findOpenFloorLounge(1.65, 1.38, hardObstacles)
+        ?? findOpenFloorLounge(1.95, 1.5, hardObstacles, true));
     const lounge = fullLounge ?? wallCompact ?? openLounge;
     const useFullLounge = Boolean(fullLounge || openLounge?.isFull);
     let living: THREE.Vector3 | undefined;
