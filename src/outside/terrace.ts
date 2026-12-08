@@ -214,9 +214,9 @@ export interface TerraceAdditionLayout {
 
 function cabinTargetSize(building: TerraceBuilding | undefined, size?: SaunaSize): { w: number; d: number } | null {
   if (building === 'sauna') {
-    if (size === 'compact') return { w: 1.8, d: 1.6 };
-    if (size === 'large') return { w: 2.6, d: 2.2 };
-    return { w: 2.2, d: 2.0 };
+    if (size === 'compact') return { w: 2.15, d: 1.75 };
+    if (size === 'large') return { w: 3.05, d: 2.4 };
+    return { w: 2.65, d: 2.15 };
   }
   if (building === 'shed') return { w: 2.2, d: 2.0 };
   return null;

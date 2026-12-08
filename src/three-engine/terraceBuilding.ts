@@ -194,7 +194,8 @@ export function addTerraceCabin(group: THREE.Group, options: TerraceCabinOptions
       isPrimary && wallId === 'house' && houseDoor
         ? houseDoor.along
         : sauna && houseDoor && wallId === 'yard' && !windowHoles[wallId]
-          ? wallFractionAlong(walls[wallId], 0.48)
+          // Keep the outside yard door cleanly clear of the 1.12 m right-wall lower bench and left-corner stove
+          ? wallFractionAlong(walls[wallId], Math.min(0.66, Math.max(0.56, (1.12 + 0.44) / Math.max(1.6, bW))))
           : doorWallIds.length > 1 && wallId === 'yard'
             ? wallFractionAlong(walls[wallId], 0.72)
             : windowHoles[wallId]
