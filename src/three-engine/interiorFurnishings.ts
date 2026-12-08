@@ -364,42 +364,81 @@ export function rugModel(w: number, d: number) {
 }
 
 /**
- * Stepped Scandinavian built-in storage unit tucked directly beneath a straight loft stair:
- * matte warm-white push-to-open cabinets & pull-out drawers with oak bench/top and slim oak pulls.
+ * Stepped Scandinavian built-in storage unit tucked directly beneath a straight loft stair,
+ * optionally extending flush to an adjacent room wall (e.g. bathroom wall) with full-height
+ * wardrobe/pantry cabinets under the loft underside.
  * Local origin is at the bottom-center of the stair run (y = floor, x = midX, z = flight.z).
  */
-export function underStairStorageModel(runM: number, riseM: number, depthM: number, climbSign: number) {
+export function underStairStorageModel(
+  runM: number,
+  riseM: number,
+  depthM: number,
+  climbSign: number,
+  tailExtensionM = 0,
+  ceilingUnderLoftM?: number
+) {
   const model = new FurnitureModel();
   const safeRun = Math.max(1.0, runM);
-  const safeDepth = Math.max(0.45, depthM - 0.06);
-  const bayCount = safeRun >= 2.2 ? 4 : 3;
-  const bayW = (safeRun - 0.14) / bayCount;
-  const startX = -safeRun / 2 + 0.07;
+  const safeDepth = Math.max(0.45, depthM - 0.04);
+  const sign = climbSign >= 0 ? 1 : -1;
+  const plinthH = 0.07;
 
-  // Base plinth
-  model.box('oak', [safeRun - 0.14, 0.07, safeDepth - 0.04], [0, 0.035, 0], 0.006);
+  // Sloped under-stair section starts once clearance reaches ~0.28 m so there is no bare protruding plinth.
+  const lowOffset = Math.min(safeRun * 0.22, 0.36);
+  const usableRun = Math.max(0.75, safeRun - lowOffset);
+  const bayCount = usableRun >= 2.1 ? 4 : 3;
+  const bayW = usableRun / bayCount;
 
-  for (let i = 0; i < bayCount; i += 1) {
-    const cx = startX + bayW * (i + 0.5);
-    // Normalized height fraction at the lower edge of this bay so the cabinet never pokes through the stair stringer
-    const frac = climbSign >= 0
-      ? (i * bayW + 0.07) / safeRun
-      : ((bayCount - 1 - i) * bayW + 0.07) / safeRun;
-    const h = Math.max(0.42, Math.min(riseM - 0.24, riseM * frac - 0.16));
-    if (h < 0.44) continue;
+  // High-end extension under the loft landing all the way flush to the adjacent bathroom/room wall
+  const safeExt = Math.max(0, tailExtensionM);
+  const extBays = safeExt >= 0.9 ? 2 : safeExt >= 0.32 ? 1 : 0;
+  const extBayW = extBays > 0 ? safeExt / extBays : 0;
+  const tallH = Math.max(1.45, (ceilingUnderLoftM ?? riseM) - plinthH - 0.06);
 
-    // Warm-white cabinet carcass
-    model.box('linen', [bayW - 0.016, h, safeDepth], [cx, 0.07 + h / 2, 0], 0.008);
-    // Natural oak cap/top shelf
-    model.box('oakLight', [bayW - 0.012, 0.026, safeDepth + 0.012], [cx, 0.07 + h + 0.013, 0], 0.006);
+  // Continuous oak plinth spanning ONLY the actual cabinet bays (never protruding empty)
+  const xLow = sign >= 0 ? -safeRun / 2 + lowOffset : safeRun / 2 - lowOffset;
+  const xHigh = sign >= 0 ? safeRun / 2 + safeExt : -safeRun / 2 - safeExt;
+  const totalSpan = Math.abs(xHigh - xLow);
+  const spanMidX = (xLow + xHigh) / 2;
+  model.box('oak', [totalSpan - 0.01, plinthH, safeDepth - 0.04], [spanMidX, plinthH / 2, 0], 0.005);
 
-    // Subtle oak pull handles on both exposed faces (since stairs can face either side)
-    const handleH = h > 1.25 ? 0.26 : 0.14;
-    const handleY = h > 1.25 ? 0.98 : 0.07 + h * 0.62;
-    const handleX = cx + (climbSign >= 0 ? -bayW * 0.28 : bayW * 0.28);
-    for (const zSign of [-1, 1]) {
-      model.box('oak', [0.018, handleH, 0.018], [handleX, handleY, zSign * (safeDepth / 2 + 0.008)], 0.005);
+  const addBay = (cx: number, w: number, h: number, isTall: boolean) => {
+    // Matte warm-white cabinet body
+    model.box('linen', [w - 0.012, h, safeDepth], [cx, plinthH + h / 2, 0], 0.006);
+    // Natural oak top cap (bench/shelf on lower bays, crisp top trim on tall bays)
+    model.box('oakLight', [w - 0.008, 0.024, safeDepth + 0.01], [cx, plinthH + h + 0.012, 0], 0.005);
+
+    // Drawer divider reveal lines on low/mid bays so they read as bespoke pull-out drawers
+    if (!isTall && h >= 0.65) {
+      const drawerSeamY = plinthH + h * 0.5;
+      for (const zSign of [-1, 1]) {
+        model.box('oak', [w - 0.04, 0.006, 0.008], [cx, drawerSeamY, zSign * (safeDepth / 2 + 0.003)], 0.002);
+      }
     }
+
+    // Slim vertical oak handles on both exposed faces
+    const handleH = isTall ? 0.3 : h > 1.0 ? 0.22 : 0.12;
+    const handleY = isTall ? Math.min(plinthH + h - 0.35, 1.08) : plinthH + h * 0.72;
+    const handleX = cx + (sign >= 0 ? -w * 0.3 : w * 0.3);
+    for (const zSign of [-1, 1]) {
+      model.box('oak', [0.018, handleH, 0.018], [handleX, handleY, zSign * (safeDepth / 2 + 0.009)], 0.004);
+    }
+  };
+
+  // 1. Stepped bays directly under the sloped stair stringers
+  for (let i = 0; i < bayCount; i += 1) {
+    const distFromLow = i * bayW;
+    const cx = xLow + sign * (distFromLow + bayW / 2);
+    // Clearance at the lower edge of this bay so nothing ever clips through the stair stringer
+    const lowerFrac = (lowOffset + distFromLow) / safeRun;
+    const h = Math.max(0.28, Math.min(tallH, riseM * lowerFrac - plinthH - 0.14));
+    addBay(cx, bayW, h, h >= 1.45);
+  }
+
+  // 2. Full-height wardrobe/pantry bays filling the space from stair top flush to the bathroom wall
+  for (let j = 0; j < extBays; j += 1) {
+    const cx = (sign >= 0 ? safeRun / 2 : -safeRun / 2) + sign * (extBayW * (j + 0.5));
+    addBay(cx, extBayW, tallH, true);
   }
 
   return model.finish('Built-in under-stair storage');

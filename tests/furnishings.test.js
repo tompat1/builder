@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { findWallFurniture, furnitureOverlap } from '../src/three-engine/furnishingLayout.ts';
-import { bedModel, kitchenModel, toiletModel } from '../src/three-engine/interiorFurnishings.ts';
+import { bedModel, kitchenModel, toiletModel, underStairStorageModel } from '../src/three-engine/interiorFurnishings.ts';
 
 test('furniture placement searches past the doorway and keeps a working aisle', () => {
   const floor = { minX: -2, maxX: 2, minZ: -1.5, maxZ: 1.5 };
@@ -41,4 +41,15 @@ test('the kitchen sink and toilet have a recessed bowl and the loft bed fits und
   assert.ok(hitY(toilet, 0.18, 0.09) > 0.39);
   const bed = new THREE.Box3().setFromObject(bedModel(1, 1.92, 0.6, true));
   assert.ok(bed.min.y >= -1e-6 && bed.max.y <= 0.6);
+});
+
+test('underStairStorageModel fills from the low stair steps flush through the tail extension to the adjacent wall', () => {
+  const base = underStairStorageModel(2.4, 2.5, 0.85, 1, 0, 2.35);
+  const extended = underStairStorageModel(2.4, 2.5, 0.85, 1, 1.1, 2.35);
+  const baseBox = new THREE.Box3().setFromObject(base);
+  const extBox = new THREE.Box3().setFromObject(extended);
+
+  assert.ok(baseBox.min.y >= -1e-6, 'Sits flush on the interior floor');
+  assert.ok(extBox.max.x > baseBox.max.x + 0.95, 'Extends full-height cabinets flush toward the bathroom wall');
+  assert.ok(extBox.max.y <= 2.35 && extBox.max.y >= 2.0, 'Tall extension rises cleanly up to the loft underside');
 });

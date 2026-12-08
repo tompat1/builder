@@ -10222,13 +10222,15 @@ export class HouseScene {
     }
   }
 
-  private walkthroughDoorClearances(depth = 1.38): RoomBounds[] {
+  private walkthroughDoorClearances(depth = 1.25): RoomBounds[] {
     return Array.from(this.doorRigs.values(), (rig) => {
       rig.parent.updateWorldMatrix(true, false);
       const door = this.houseGroup.worldToLocal(rig.localCenter.clone().applyMatrix4(rig.parent.matrixWorld));
       const normal = new THREE.Vector3(0, 0, 1).transformDirection(rig.parent.matrixWorld);
-      const insideX = door.x - normal.x * depth;
-      const insideZ = door.z - normal.z * depth;
+      // Sliding doors glide sideways rather than swinging inward, so they only need a walk-through threshold
+      const effectiveDepth = rig.kind === 'sliding' ? Math.min(depth, 0.62) : depth;
+      const insideX = door.x - normal.x * effectiveDepth;
+      const insideZ = door.z - normal.z * effectiveDepth;
       const half = rig.doorWidth / 2 + 0.13;
       const marginX = Math.abs(normal.z) * half;
       const marginZ = Math.abs(normal.x) * half;
@@ -10325,63 +10327,160 @@ export class HouseScene {
       }
     }
 
-    // Built-in stepped Scandinavian storage tucked cleanly under straight loft stairs
+    // Built-in stepped Scandinavian storage tucked cleanly under straight loft stairs,
+    // extending flush to any adjacent room wall (e.g. bathroom wall) or loft landing boundary
+    const groundRoomBoxes = rooms.filter((room) => !isLoftRoom(room.position.y)).map(roomBounds);
     for (const fl of stairFlights) {
       const run = Math.abs(fl.xTop - fl.xBottom);
       const rise = fl.yTop - fl.yBottom;
       if (run >= 1.15 && rise >= 1.4) {
-        const storage = underStairStorageModel(run, rise, fl.width, Math.sign(fl.xTop - fl.xBottom) || 1);
-        const midX = (fl.xBottom + fl.xTop) / 2;
+        const climbSign = Math.sign(fl.xTop - fl.xBottom) || 1;
         const cosR = Math.cos(fl.rotY);
         const sinR = Math.sin(fl.rotY);
+        // Transform a house-local AABB into stair-local coords (-fl.rotY)
+        const toStairLocal = (b: RoomBounds): RoomBounds => {
+          const corners = [
+            [b.minX, b.minZ],
+            [b.maxX, b.minZ],
+            [b.minX, b.maxZ],
+            [b.maxX, b.maxZ]
+          ].map(([x, z]) => ({
+            lx: x * cosR - z * sinR,
+            lz: x * sinR + z * cosR
+          }));
+          return {
+            minX: Math.min(...corners.map((c) => c.lx)),
+            maxX: Math.max(...corners.map((c) => c.lx)),
+            minZ: Math.min(...corners.map((c) => c.lz)),
+            maxZ: Math.max(...corners.map((c) => c.lz))
+          };
+        };
+
+        const localFloor = toStairLocal(floorBounds);
+        const stairZMin = fl.z - fl.width * 0.44;
+        const stairZMax = fl.z + fl.width * 0.44;
+        let maxExtension = climbSign >= 0
+          ? Math.max(0, localFloor.maxX - fl.xTop - 0.02)
+          : Math.max(0, fl.xTop - localFloor.minX - 0.02);
+        let hitRoomWall = false;
+        for (const rb of groundRoomBoxes) {
+          const lrb = toStairLocal(rb);
+          if (lrb.maxZ <= stairZMin || lrb.minZ >= stairZMax) continue;
+          const dist = climbSign >= 0
+            ? lrb.minX - fl.xTop - 0.02
+            : fl.xTop - lrb.maxX - 0.02;
+          if (dist >= 0 && dist < maxExtension) {
+            maxExtension = dist;
+            hitRoomWall = true;
+          }
+        }
+        // Extend all the way flush to an adjacent room/bathroom wall (up to 2.2 m),
+        // or neatly fill up to 1.2 m under the loft landing if open to the outer wall
+        const tailExt = hitRoomWall
+          ? Math.min(2.2, maxExtension)
+          : Math.min(1.2, maxExtension);
+        const ceilingUnderLoft = Math.max(1.6, fl.yTop - LOFT_JOIST - INTERIOR_FLOOR_TOP);
+        const storage = underStairStorageModel(run, rise, fl.width, climbSign, tailExt, ceilingUnderLoft);
+        const midX = (fl.xBottom + fl.xTop) / 2;
         storage.position.set(midX * cosR + fl.z * sinR, INTERIOR_FLOOR_TOP, -midX * sinR + fl.z * cosR);
         storage.rotation.y = fl.rotY;
         this.walkthroughFurniture.add(storage);
+        obstacles.push(boxBounds(localBox(storage), 0.06));
       }
     }
 
+    const hardObstacles: RoomBounds[] = [
+      ...this.walkthroughDoorClearances(0.55),
+      ...groundRoomBoxes
+    ];
+    for (const child of this.interiorGroup.children) {
+      if (child.userData.type === 'utility_core' || child.userData.type === 'interior_wall') {
+        hardObstacles.push(boxBounds(localBox(child), 0.06));
+      }
+    }
+    for (const child of this.concreteGroup.children) {
+      if (child.userData.interiorPartition) hardObstacles.push(boxBounds(localBox(child), 0.06));
+    }
+    for (const child of this.walkthroughFurniture.children) {
+      hardObstacles.push(boxBounds(localBox(child), 0.06));
+    }
+    this.loftGroup.traverse((child) => {
+      if (child.userData.type === 'staircase') hardObstacles.push(boxBounds(localBox(child), 0.14));
+    });
+
     const fullLounge = findWallFurniture(floorBounds, obstacles, 2.83, 2.02, 0.43, ['right', 'left', 'back', 'front']);
-    const findOpenFloorLounge = (wM: number, dM: number): FurniturePlacement | null => {
-      const step = 0.25;
-      const hw = wM / 2;
-      const hd = dM / 2;
+    const findOpenFloorLounge = (
+      wM: number,
+      dM: number,
+      blockers: RoomBounds[]
+    ): (FurniturePlacement & { isFull: boolean }) | null => {
+      const step = 0.15;
       const overlaps = (a: RoomBounds, b: RoomBounds) =>
         a.minX < b.maxX && a.maxX > b.minX && a.minZ < b.maxZ && a.maxZ > b.minZ;
-      let best: { x: number; z: number; dist: number } | null = null;
-      for (let x = floorBounds.minX + hw + 0.15; x <= floorBounds.maxX - hw - 0.15; x += step) {
-        for (let z = floorBounds.minZ + hd + 0.15; z <= floorBounds.maxZ - hd - 0.15; z += step) {
-          const box: RoomBounds = { minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd };
-          if (obstacles.some((o) => overlaps(box, o))) continue;
-          const dist = Math.hypot(x, z);
-          if (!best || dist < best.dist) best = { x, z, dist };
+      const orientations: { yaw: number; bw: number; bd: number }[] = [
+        { yaw: 0, bw: wM, bd: dM },
+        { yaw: Math.PI, bw: wM, bd: dM },
+        { yaw: Math.PI / 2, bw: dM, bd: wM },
+        { yaw: -Math.PI / 2, bw: dM, bd: wM }
+      ];
+      let best: { x: number; z: number; yaw: number; bw: number; bd: number; score: number } | null = null;
+      for (const orient of orientations) {
+        const hw = orient.bw / 2;
+        const hd = orient.bd / 2;
+        for (let x = floorBounds.minX + hw + 0.12; x <= floorBounds.maxX - hw - 0.12; x += step) {
+          for (let z = floorBounds.minZ + hd + 0.12; z <= floorBounds.maxZ - hd - 0.12; z += step) {
+            const box: RoomBounds = { minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd };
+            if (blockers.some((o) => overlaps(box, o))) continue;
+            // Prefer facing toward the center of the house so the sofa opens into the room
+            const fx = Math.sin(orient.yaw);
+            const fz = Math.cos(orient.yaw);
+            const toCenterDot = fx * -x + fz * -z;
+            const score = toCenterDot - Math.hypot(x, z) * 0.65;
+            if (!best || score > best.score) {
+              best = { x, z, yaw: orient.yaw, bw: orient.bw, bd: orient.bd, score };
+            }
+          }
         }
       }
       if (!best) return null;
       return {
         x: best.x,
         z: best.z,
-        yaw: 0,
+        yaw: best.yaw,
         wall: 'back',
-        footprint: { minX: best.x - hw, maxX: best.x + hw, minZ: best.z - hd, maxZ: best.z + hd }
+        footprint: {
+          minX: best.x - best.bw / 2,
+          maxX: best.x + best.bw / 2,
+          minZ: best.z - best.bd / 2,
+          maxZ: best.z + best.bd / 2
+        },
+        isFull: wM >= 2.45
       };
     };
-    const lounge = fullLounge
-      ?? findWallFurniture(floorBounds, obstacles, 1.67, 1.53, 0.32)
-      ?? findOpenFloorLounge(2.25, 1.65)
-      ?? findOpenFloorLounge(1.7, 1.45);
+
+    const wallCompact = fullLounge ? null : findWallFurniture(floorBounds, obstacles, 1.67, 1.53, 0.32);
+    const openLounge = fullLounge || wallCompact
+      ? null
+      : (findOpenFloorLounge(2.65, 1.9, obstacles)
+        ?? findOpenFloorLounge(2.1, 1.55, obstacles)
+        ?? findOpenFloorLounge(1.65, 1.38, obstacles)
+        ?? findOpenFloorLounge(2.1, 1.55, hardObstacles)
+        ?? findOpenFloorLounge(1.65, 1.38, hardObstacles));
+    const lounge = fullLounge ?? wallCompact ?? openLounge;
+    const useFullLounge = Boolean(fullLounge || openLounge?.isFull);
     let living: THREE.Vector3 | undefined;
     if (lounge) {
       const group = new THREE.Group();
       group.name = 'Furnished living area';
-      const sofa = seatingModel(fullLounge ? 1.83 : 1.61, 0.78);
-      sofa.position.set(fullLounge ? -0.44 : 0, 0, fullLounge ? -0.6 : -0.37);
+      const sofa = seatingModel(useFullLounge ? 1.83 : 1.61, 0.78);
+      sofa.position.set(useFullLounge ? -0.44 : 0, 0, useFullLounge ? -0.58 : -0.37);
       const table = coffeeTableModel();
-      table.position.set(fullLounge ? -0.34 : 0, 0, fullLounge ? 0.53 : 0.49);
-      const rug = rugModel(fullLounge ? 2.72 : 1.62, fullLounge ? 1.9 : 1.49);
+      table.position.set(useFullLounge ? -0.34 : 0, 0, useFullLounge ? 0.5 : 0.47);
+      const rug = rugModel(useFullLounge ? 2.6 : 1.62, useFullLounge ? 1.85 : 1.44);
       group.add(sofa, table, rug);
-      if (fullLounge) {
+      if (useFullLounge) {
         const chair = seatingModel(0.74, 0.76, true);
-        chair.position.set(0.87, 0, 0.39);
+        chair.position.set(0.84, 0, 0.36);
         chair.rotation.y = -1.8;
         group.add(chair);
       }
