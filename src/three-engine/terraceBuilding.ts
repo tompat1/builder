@@ -142,7 +142,7 @@ export function addTerraceCabin(group: THREE.Group, options: TerraceCabinOptions
   const yardZ = outward * bD;
 
   let facing = sauna && houseDoor
-    ? { bench: (isLeft ? 'right' : 'left') as CabinWall, window: 'yard' as CabinWall, door: 'house' as CabinWall }
+    ? { bench: 'right' as CabinWall, window: 'yard' as CabinWall, door: 'house' as CabinWall }
     : (sauna && turn ? saunaFacing(turn, isLeft) : saunaFacing(0, isLeft));
   if (sauna && doorWallOpt) {
     facing = { ...facing, door: doorWallOpt };
@@ -150,6 +150,10 @@ export function addTerraceCabin(group: THREE.Group, options: TerraceCabinOptions
   const walls = cabinWalls(x0, x1, houseZ, yardZ, outward, bD, topAt, yardTop);
 
   const doorWallIds: CabinWall[] = [facing.door];
+  // Connected sauna: add an outside door in the right sauna wall (viewer's right = cabin 'left' wall)
+  if (sauna && houseDoor && !doorWallIds.includes('left')) {
+    doorWallIds.push('left');
+  }
   if (sauna && yardDoor && facing.door !== 'yard') doorWallIds.push('yard');
 
   // Window holes — skip walls that already carry a door unless we can split the span.
@@ -195,7 +199,8 @@ export function addTerraceCabin(group: THREE.Group, options: TerraceCabinOptions
             ? wallFractionAlong(walls[wallId], 0.72)
             : undefined;
     const targetWidth = isPrimary && wallId === 'house' && houseDoor ? houseDoor.width : undefined;
-    const hole = openingOn(walls[wallId], 'door', bD, deckTop, outward, openFront, targetAlong, targetWidth);
+    const preferNearHouse = Boolean(sauna && houseDoor && wallId === 'left');
+    const hole = openingOn(walls[wallId], 'door', bD, deckTop, outward, openFront, targetAlong, targetWidth, 'standard', 'standard', preferNearHouse);
     if (hole) doorOpenings.push({ wall: wallId, hole });
   }
 
@@ -337,12 +342,13 @@ function openingOn(
   targetAlong?: number,
   targetWidth?: number,
   windowId: SaunaWindow = 'standard',
-  windowSize: SaunaWindowSize = 'standard'
+  windowSize: SaunaWindowSize = 'standard',
+  preferNearHouse = false
 ) {
   if (openFront && wall.id === 'yard') return null;
   if (kind === 'window') return windowOnWall(wall, deckTop, windowId, windowSize, targetAlong);
   if (wall.along === 'z') {
-    const door = doorHole(depth, deckTop, (along) => wall.top(outward * along));
+    const door = doorHole(depth, deckTop, (along) => wall.top(outward * along), preferNearHouse);
     if (!door) return null;
     return { from: outward * door.from, to: outward * door.to, sill: door.sill, head: door.head };
   }
@@ -422,8 +428,8 @@ function doorOnSpan(
   return { from: mid - width / 2, to: mid + width / 2, sill: deckTop + 0.02, head };
 }
 
-function doorHole(depth: number, deckTop: number, topAtAlong: (along: number) => number) {
-  const from = Math.max(0.2, depth * 0.32);
+function doorHole(depth: number, deckTop: number, topAtAlong: (along: number) => number, preferNearHouse = false) {
+  const from = preferNearHouse ? 0.22 : Math.max(0.2, depth * 0.32);
   const to = Math.min(depth - 0.14, from + 0.74);
   if (to - from < 0.55) return null;
   const clearance = Math.min(topAtAlong(from), topAtAlong(to)) - deckTop;
