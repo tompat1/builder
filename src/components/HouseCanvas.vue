@@ -13,6 +13,20 @@
     ></div>
 
     <div
+      v-if="selectedGardenItem && gardenSelection?.visible && gardenSelection.id === selectedGardenItem.id && !store.doorWalkthroughActive"
+      id="garden-selection-label"
+      class="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-[calc(100%+10px)] rounded-full border border-white/80 bg-[#173D35]/95 px-3 py-1.5 text-xs font-bold text-white shadow-lg"
+      :style="{ left: `${gardenSelection.x}px`, top: `${gardenSelection.y}px` }"
+      role="status"
+    >
+      <span class="flex max-w-48 items-center gap-1.5 whitespace-nowrap">
+        <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-[#FF5A00]" aria-hidden="true"></span>
+        <span class="truncate">{{ t(`garden.item_${selectedGardenItem.type}`) }}</span>
+      </span>
+      <span class="absolute left-1/2 top-full h-2 w-2 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-[#173D35]" aria-hidden="true"></span>
+    </div>
+
+    <div
       v-if="!store.doorWalkthroughActive"
       class="pointer-events-none absolute left-3 top-24 z-20 flex items-center gap-2.5 md:left-6 md:top-28"
     >
@@ -579,6 +593,8 @@ const hoveredFixture = ref<{
   y: number;
 } | null>(null);
 const selectedFixture = ref<{ id: string; label: string } | null>(null);
+const gardenSelection = ref<{ id: string; x: number; y: number; visible: boolean } | null>(null);
+const selectedGardenItem = computed(() => store.gardenItems.find((item) => item.id === store.selectedGardenItemId) ?? null);
 let fixturePowerTimer: ReturnType<typeof setTimeout> | null = null;
 
 function formatFixtureName(id: string, fallback: string) {
@@ -875,6 +891,10 @@ onMounted(() => {
     engine.onGardenItemSelect = (id) => {
       store.selectGardenItem(id);
     };
+    engine.onGardenItemScreenPositionUpdate = (position) => {
+      gardenSelection.value = position;
+    };
+    engine.setSelectedGardenItem(store.selectedGardenItemId);
     engine.onFixtureDelete = (id) => {
       store.deleteHouseLight(id);
     };
@@ -1131,6 +1151,13 @@ watch(
   () => store.cameraNavMode,
   (cameraNavMode) => {
     engine?.updateConfig({ cameraNavMode });
+  }
+);
+
+watch(
+  () => store.selectedGardenItemId,
+  (id) => {
+    engine?.setSelectedGardenItem(id);
   }
 );
 

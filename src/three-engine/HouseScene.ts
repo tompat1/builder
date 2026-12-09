@@ -475,6 +475,9 @@ export class HouseScene {
     hasMoved: boolean;
   } | null = null;
   private selectedGardenItemId: string | null = null;
+  private readonly gardenSelectionBounds = new THREE.Box3();
+  private readonly gardenSelectionAnchor = new THREE.Vector3();
+  private lastGardenScreenPos: { id: string; x: number; y: number; visible: boolean } | null = null;
   private draggingGardenItem: {
     id: string;
     group: THREE.Group;
@@ -557,6 +560,7 @@ export class HouseScene {
   public onFurnitureMove?: (id: string, pos: { x: number; z: number; yaw: number }) => void;
   public onGardenItemMove?: (id: string, pos: { x: number; z: number; yaw: number }) => void;
   public onGardenItemSelect?: (id: string | null) => void;
+  public onGardenItemScreenPositionUpdate?: (pos: { id: string; x: number; y: number; visible: boolean } | null) => void;
   public onFixtureDelete?: (id: string) => void;
   public onMeasureCursor?: (point: { x: number; y: number; z: number } | null) => void;
   public onMeasureScreen?: (screen: {
@@ -2369,7 +2373,7 @@ export class HouseScene {
       const gardenGroup = gardenHits[0] ? findGardenGroup(gardenHits[0].object) : null;
       if (gardenGroup) {
         const gid = String(gardenGroup.userData.gardenItemId);
-        this.selectedGardenItemId = gid;
+        this.setSelectedGardenItem(gid);
         this.onGardenItemSelect?.(gid);
         if (!e.shiftKey) return;
         const pt = this.roomPointAt(e.clientX, e.clientY, 0);
@@ -12067,6 +12071,46 @@ export class HouseScene {
     this.updateHighlightBox(mesh ? this.boundsOf(mesh) : null);
   }
 
+  public setSelectedGardenItem(id: string | null) {
+    const next = id && this.currentConfig.gardenItems?.some((item) => item.id === id) ? id : null;
+    if (this.selectedGardenItemId === next) return;
+    this.selectedGardenItemId = next;
+    this.lastGardenScreenPos = null;
+    this.onGardenItemScreenPositionUpdate?.(null);
+    this.requestRender();
+  }
+
+  private publishSelectedGardenItemLabel() {
+    const id = this.selectedGardenItemId;
+    const model = id && this.gardenGroup.children.find((item) => item.userData.gardenItemId === id);
+    if (!id || !model) {
+      if (this.lastGardenScreenPos) {
+        this.lastGardenScreenPos = null;
+        this.onGardenItemScreenPositionUpdate?.(null);
+      }
+      return;
+    }
+    this.gardenSelectionBounds.setFromObject(model);
+    if (this.gardenSelectionBounds.isEmpty()) return;
+    this.gardenSelectionBounds.getCenter(this.gardenSelectionAnchor);
+    this.gardenSelectionAnchor.y = this.gardenSelectionBounds.max.y + 0.12;
+    const blocked = this.noteBlocked(this.gardenSelectionAnchor);
+    const projected = this.gardenSelectionAnchor.project(this.camera);
+    const width = this.container.clientWidth;
+    const height = this.container.clientHeight;
+    const x = ((projected.x + 1) * width) / 2;
+    const y = ((-projected.y + 1) * height) / 2;
+    const visible = this.outsideShell() && !this.walkthrough?.active && !blocked
+      && projected.z > -1 && projected.z < 1
+      && x >= 0 && x <= width && y >= 0 && y <= height;
+    const last = this.lastGardenScreenPos;
+    if (last && last.id === id && last.visible === visible
+      && Math.abs(last.x - x) < 0.5 && Math.abs(last.y - y) < 0.5) return;
+    const position = { id, x, y, visible };
+    this.lastGardenScreenPos = position;
+    this.onGardenItemScreenPositionUpdate?.(position);
+  }
+
   public setViewMode(mode: 'utsida' | 'insida' | 'blueprint') {
     this.currentConfig.viewMode = mode;
     this.applyViewMode();
@@ -14195,6 +14239,7 @@ export class HouseScene {
     this.publishNotePlanes();
     this.publishMeasure();
     this.publishCompassDial();
+    this.publishSelectedGardenItemLabel();
 
     // Update screen coordinates of selected panel for dynamic overlay tracking
     if (this.outsideShell() && this.currentConfig.selectedSlotId && this.onSlotScreenPositionUpdate) {
