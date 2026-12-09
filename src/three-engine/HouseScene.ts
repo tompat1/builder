@@ -487,7 +487,8 @@ export class HouseScene {
     startPt: { x: number; y: number; z: number };
     hasMoved: boolean;
   } | null = null;
-  private outsideGroundClickDown: { x: number; y: number; pointerId: number } | null = null;
+  private handClickDown: { x: number; y: number; pointerId: number } | null = null;
+  private panelClickDown: { x: number; y: number; pointerId: number; slotId: string; hit: THREE.Mesh } | null = null;
   private draggingRoom: {
     roomId: string;
     pointerId: number;
@@ -1575,29 +1576,16 @@ export class HouseScene {
       this.updateRoomPreview(null);
       return;
     }
-    if (this.outsideGroundClickDown) {
-      const down = this.outsideGroundClickDown;
-      this.outsideGroundClickDown = null;
-      if (
-        e.pointerId === down.pointerId
-        && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6
-        && this.outsideShell()
-        && !this.walkthrough?.active
-        && this.currentConfig.interactionMode === 'default'
-        && !this.measuring
-        && !this.currentConfig.framingWalkthrough
-      ) {
-        const pt = this.roomPointAt(e.clientX, e.clientY, 0);
-        if (pt) {
-          const shell = this.timberShell();
-          const outsideHouse =
-            Math.abs(pt.x) > shell.widthM / 2 + 0.12
-            || Math.abs(pt.z) > shell.depthM / 2 + 0.12;
-          if (outsideHouse && Math.hypot(pt.x, pt.z) <= 32) {
-            this.centerViewOnGardenPoint(shell.x + pt.x, shell.z + pt.z);
-          }
-        }
-      }
+    if (this.handClickDown) {
+      this.container.style.cursor = 'grabbing';
+      this.renderer.domElement.style.cursor = 'grabbing';
+      return;
+    }
+    if (this.currentConfig.cameraNavMode === 'pan' && this.currentConfig.interactionMode === 'default'
+      && !this.walkthrough?.active && !this.measuring && !this.painting && !this.currentConfig.framingWalkthrough) {
+      this.container.style.cursor = 'grab';
+      this.renderer.domElement.style.cursor = 'grab';
+      return;
     }
     if (this.draggingFixture) {
       this.setHoveredFixture(null);
@@ -1934,6 +1922,24 @@ export class HouseScene {
   }
 
   private handlePointerUp = (e: PointerEvent) => {
+    if (this.handClickDown?.pointerId === e.pointerId) {
+      const down = this.handClickDown;
+      this.handClickDown = null;
+      this.container.style.cursor = 'grab';
+      this.renderer.domElement.style.cursor = 'grab';
+      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) {
+        this.centerViewOnHandClick(e.clientX, e.clientY);
+      }
+      return;
+    }
+    if (this.panelClickDown?.pointerId === e.pointerId) {
+      const down = this.panelClickDown;
+      this.panelClickDown = null;
+      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) {
+        this.selectPanel(down.slotId, down.hit, e.clientX, e.clientY);
+      }
+      return;
+    }
     if (this.walkClickDown) {
       const down = this.walkClickDown;
       this.walkClickDown = null;
@@ -1955,30 +1961,6 @@ export class HouseScene {
         if (hit) {
           this.walkToFloorPoint(hit);
           return;
-        }
-      }
-    }
-    if (this.outsideGroundClickDown) {
-      const down = this.outsideGroundClickDown;
-      this.outsideGroundClickDown = null;
-      if (
-        e.pointerId === down.pointerId
-        && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6
-        && this.outsideShell()
-        && !this.walkthrough?.active
-        && this.currentConfig.interactionMode === 'default'
-        && !this.measuring
-        && !this.currentConfig.framingWalkthrough
-      ) {
-        const pt = this.roomPointAt(e.clientX, e.clientY, 0);
-        if (pt) {
-          const shell = this.timberShell();
-          const outsideHouse =
-            Math.abs(pt.x) > shell.widthM / 2 + 0.12
-            || Math.abs(pt.z) > shell.depthM / 2 + 0.12;
-          if (outsideHouse && Math.hypot(pt.x, pt.z) <= 32) {
-            this.centerViewOnGardenPoint(shell.x + pt.x, shell.z + pt.z);
-          }
         }
       }
     }
@@ -2083,7 +2065,8 @@ export class HouseScene {
   };
 
   private cancelActiveDrag = () => {
-    this.outsideGroundClickDown = null;
+    this.handClickDown = null;
+    this.panelClickDown = null;
     if (this.draggingFixture) {
       const drag = this.draggingFixture;
       const delta = new THREE.Vector3(
@@ -2138,6 +2121,17 @@ export class HouseScene {
       this.measureDown = e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
       return;
     }
+    if (this.currentConfig.cameraNavMode === 'pan' && this.currentConfig.interactionMode === 'default'
+      && !this.walkthrough?.active && !this.painting && !this.currentConfig.framingWalkthrough) {
+      if (e.pointerType === 'touch' && !e.isPrimary) {
+        this.handClickDown = null;
+        return;
+      }
+      this.handClickDown = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+      this.container.style.cursor = 'grabbing';
+      this.renderer.domElement.style.cursor = 'grabbing';
+      return;
+    }
     if (!this.painting && this.fixturePickMeshes.length > 0 && e.button === 0) {
       const rect = this.container.getBoundingClientRect();
       this.mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -2149,6 +2143,7 @@ export class HouseScene {
         const fixtureId = hit.userData.fixtureId as string | undefined;
         if (fixtureId) {
           this.selectFixture(fixtureId);
+          if (!e.shiftKey) return;
           const groundMounted = fixtureId.startsWith('garden-') || fixtureId.startsWith('terrace-deck-');
           const normal = groundMounted
             ? new THREE.Vector3(0, 1, 0)
@@ -2350,6 +2345,7 @@ export class HouseScene {
         const gid = String(gardenGroup.userData.gardenItemId);
         this.selectedGardenItemId = gid;
         this.onGardenItemSelect?.(gid);
+        if (!e.shiftKey) return;
         const pt = this.roomPointAt(e.clientX, e.clientY, 0);
         if (pt) {
           this.draggingGardenItem = {
@@ -2405,6 +2401,7 @@ export class HouseScene {
       if (furnGroup) {
         const fid = String(furnGroup.userData.furnitureId);
         this.selectedFurnitureId = fid;
+        if (!e.shiftKey) return;
         const size = (furnGroup.userData.furnitureSize as { w: number; d: number } | undefined) ?? { w: 0.8, d: 0.8 };
         const pt = this.roomPointAt(e.clientX, e.clientY, furnGroup.position.y);
         if (pt) {
@@ -2449,6 +2446,7 @@ export class HouseScene {
         if (roomGroup && roomGroup.userData.type === 'room_zone') {
           const { roomId } = roomGroup.userData;
           this.onRoomSelect?.(roomId);
+          if (!e.shiftKey) return;
           const plan = this.roomPlan(roomGroup);
 
           const pt = this.roomPointAt(e.clientX, e.clientY, roomGroup.position.y);
@@ -2491,7 +2489,7 @@ export class HouseScene {
       if (slotId) {
         const slot = this.currentConfig.wallSlots[slotId];
         const hasItem = slot && slot.type !== 'empty';
-        if (hasItem) {
+        if (hasItem && e.shiftKey) {
           this.draggingSlot = {
             slotId,
             pointerId: e.pointerId,
@@ -2512,22 +2510,10 @@ export class HouseScene {
             y: e.clientY
           };
         } else {
-          this.selectPanel(slotId, hit, e.clientX, e.clientY);
+          this.panelClickDown = { x: e.clientX, y: e.clientY, pointerId: e.pointerId, slotId, hit };
         }
         return;
       }
-    }
-
-    // Track clean click on open yard/garden ground in Outside mode to center the view there
-    if (
-      this.outsideShell()
-      && !this.walkthrough?.active
-      && this.currentConfig.interactionMode === 'default'
-      && !this.measuring
-      && !this.currentConfig.framingWalkthrough
-      && e.button === 0
-    ) {
-      this.outsideGroundClickDown = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
     }
   };
 
@@ -2540,9 +2526,9 @@ export class HouseScene {
       this.pendingPointerMove = null;
       if (this.measuring) return;
       if (!this.draggingSlot?.hasMoved && !this.draggingRoom) {
-        this.container.style.cursor = 'default';
+        this.container.style.cursor = this.currentConfig.cameraNavMode === 'pan' ? 'grab' : 'default';
         if (this.renderer?.domElement) {
-          this.renderer.domElement.style.cursor = 'default';
+          this.renderer.domElement.style.cursor = this.currentConfig.cameraNavMode === 'pan' ? 'grab' : 'default';
         }
       }
       this.setHoveredFixture(null);
@@ -2562,6 +2548,14 @@ export class HouseScene {
     this.container.addEventListener('pointerup', (e) => {
       this.handlePointerUp(e);
       this.requestRender();
+    });
+    this.container.addEventListener('pointercancel', (e) => {
+      if (this.panelClickDown?.pointerId === e.pointerId) this.panelClickDown = null;
+      if (this.handClickDown?.pointerId === e.pointerId) {
+        this.handClickDown = null;
+        this.container.style.cursor = 'grab';
+        this.renderer.domElement.style.cursor = 'grab';
+      }
     });
   }
 
@@ -12353,6 +12347,8 @@ export class HouseScene {
   private applyCameraNavMode() {
     if (this.walkthrough?.active) return;
     const isPan = this.currentConfig.cameraNavMode === 'pan';
+    this.handClickDown = null;
+    this.panelClickDown = null;
     this.controls.enablePan = true;
     this.controls.screenSpacePanning = isPan;
     this.controls.mouseButtons.LEFT = isPan ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
@@ -12367,15 +12363,23 @@ export class HouseScene {
     }
   }
 
-  /** Smoothly center the camera and orbit target on a clicked point in the garden, keeping current angle & zoom. */
-  public centerViewOnGardenPoint(worldX: number, worldZ: number) {
-    const dx = worldX - this.controls.target.x;
-    const dz = worldZ - this.controls.target.z;
-    if (Math.hypot(dx, dz) < 0.08) return;
+  /** Center the point under a hand click while keeping the camera angle and zoom. */
+  private centerViewOnHandClick(clientX: number, clientY: number) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    this.mouse.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.mouse, this.camera);
+    const surface = this.raycaster.intersectObjects([this.houseGroup, this.gardenGroup], true)[0];
+    const ground = new THREE.Vector3();
+    const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const groundPoint = this.raycaster.ray.intersectPlane(groundPlane, ground);
+    const point = surface && (!groundPoint || surface.distance < this.camera.position.distanceTo(groundPoint))
+      ? surface.point : groundPoint;
+    if (!point) return;
+    const offset = point.clone().sub(this.controls.target);
+    if (offset.length() < 0.08) return;
     this.followFrame = false;
-    const nextCam = this.camera.position.clone().add(new THREE.Vector3(dx, 0, dz));
-    const nextTarget = new THREE.Vector3(worldX, this.controls.target.y, worldZ);
-    this.flyCamera(nextCam, nextTarget, 3.5, 0.1);
+    this.flyCamera(this.camera.position.clone().add(offset), point, this.controls.minDistance, this.camera.near);
   }
 
   /** Smoothly frame a bird's-eye top-down overview centered on the entire garden plot. */

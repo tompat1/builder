@@ -420,7 +420,7 @@
       leave-to-class="opacity-0 scale-95"
     >
       <div
-        v-if="showDragHint"
+        v-if="showDragHint && store.cameraNavMode === 'orbit'"
         class="pointer-events-none absolute inset-0 flex items-center justify-center z-10"
       >
         <div class="flex items-center gap-2.5 bg-ivory/95 backdrop-blur-md text-slate-700 px-4 py-2.5 rounded-full shadow-[0_2px_12px_rgba(0,0,0,0.08)] border border-slate-200/60">

@@ -82,6 +82,7 @@
         >
           <path d="M5 3l14 9-6.5 1.8L10 20 5 3z" />
         </svg>
+        <span class="absolute bottom-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-[#FF5A00] ring-2 ring-white" aria-hidden="true"></span>
         <span class="tool-tip"><Cms :k="store.cameraNavMode === 'pan' ? 'tools.cursorHand' : 'tools.cursorOrbit'" /></span>
       </button>
 
