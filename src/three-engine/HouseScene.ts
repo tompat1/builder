@@ -13010,6 +13010,31 @@ export class HouseScene {
         }
       }
     }
+    // In outside mode (non-walkthrough), arrow keys shift the house left/right/up/down in view
+    if (
+      !this.walkthrough?.active
+      && this.outsideShell()
+      && !e.metaKey
+      && !e.ctrlKey
+      && !e.altKey
+      && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown')
+    ) {
+      const target = e.target as HTMLElement | null;
+      if (
+        !target
+        || (target.tagName !== 'INPUT'
+          && target.tagName !== 'TEXTAREA'
+          && target.tagName !== 'SELECT'
+          && !target.isContentEditable)
+      ) {
+        e.preventDefault();
+        if (e.key === 'ArrowLeft') this.panView(-1, 0);
+        else if (e.key === 'ArrowRight') this.panView(1, 0);
+        else if (e.key === 'ArrowUp') this.panView(0, 1);
+        else if (e.key === 'ArrowDown') this.panView(0, -1);
+        return;
+      }
+    }
     if (!this.walkthrough?.active || !this.walkthrough.enteredInterior) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (
