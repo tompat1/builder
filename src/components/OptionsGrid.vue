@@ -3314,6 +3314,192 @@
       </section>
     </template>
 
+    <!-- GARDEN & PLANTS -->
+    <template v-else-if="store.selectedCategory === 'garden'">
+      <section class="space-y-4">
+        <div>
+          <p class="text-xs font-bold text-slate-900"><Cms k="garden.title" /></p>
+          <p class="mt-0.5 text-[11px] text-slate-500"><Cms k="garden.subtitle" /></p>
+        </div>
+
+        <!-- Ground surface selector -->
+        <div class="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
+          <p class="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+            <Cms k="garden.groundTitle" />
+          </p>
+          <div class="grid grid-cols-4 gap-1.5">
+            <button
+              v-for="ground in gardenGroundOptions"
+              :key="ground.id"
+              :id="`garden-ground-${ground.id}`"
+              type="button"
+              :aria-pressed="store.gardenGround === ground.id"
+              class="flex flex-col items-center gap-1 rounded-lg border px-2 py-2 text-[11px] font-semibold transition-all"
+              :class="
+                store.gardenGround === ground.id
+                  ? 'border-emerald-800 bg-emerald-800 text-white shadow-sm'
+                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
+              "
+              @click="store.setGardenGround(ground.id)"
+            >
+              <span
+                class="h-3.5 w-3.5 rounded-full border border-black/15"
+                :style="{ backgroundColor: ground.swatch }"
+              />
+              <span class="truncate"><Cms :k="ground.labelKey" /></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 1-5 year growth preview slider -->
+        <div class="rounded-xl border border-slate-200 bg-white p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+              <Cms k="garden.growthTitle" />
+            </p>
+            <span class="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+              {{ t('garden.growthYearLabel', { year: store.gardenGrowthYears }) }} · {{ t(`garden.growthYear${store.gardenGrowthYears}`) }}
+            </span>
+          </div>
+          <input
+            id="garden-growth-slider"
+            type="range"
+            min="1"
+            max="5"
+            step="1"
+            :value="store.gardenGrowthYears"
+            class="w-full accent-emerald-800 cursor-pointer"
+            @input="store.setGardenGrowthYears(Number(($event.target as HTMLInputElement).value))"
+          />
+          <div class="grid grid-cols-5 gap-1">
+            <button
+              v-for="yr in [1, 2, 3, 4, 5]"
+              :key="yr"
+              :id="`garden-growth-year-${yr}`"
+              type="button"
+              :aria-pressed="store.gardenGrowthYears === yr"
+              class="rounded-md py-1 text-[11px] font-semibold transition-colors"
+              :class="
+                store.gardenGrowthYears === yr
+                  ? 'bg-emerald-800 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              "
+              @click="store.setGardenGrowthYears(yr)"
+            >
+              {{ t('garden.growthYearLabel', { year: yr }) }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Nordic plants, trees, hedges & planters palette -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-xs font-bold text-slate-800"><Cms k="garden.paletteTitle" /></p>
+          </div>
+          <p class="text-[11px] text-slate-500"><Cms k="garden.addHint" /></p>
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              v-for="plant in GARDEN_CATALOG"
+              :key="plant.type"
+              :id="`garden-add-${plant.type}`"
+              type="button"
+              class="group flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white p-2.5 text-left transition-all hover:border-emerald-700 hover:bg-emerald-50/40"
+              @click="store.addGardenItem(plant.type)"
+            >
+              <span
+                class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-black/10 text-white shadow-xs"
+                :style="{ backgroundColor: plant.swatch }"
+              >
+                <span class="text-xs font-extrabold">+</span>
+              </span>
+              <span class="min-w-0 flex-1">
+                <span class="block truncate text-xs font-bold text-slate-900">
+                  <Cms :k="`garden.item_${plant.type}`" />
+                </span>
+                <span class="block text-[10px] font-medium text-slate-500 tabular-nums">
+                  ~{{ gardenGrowthMetrics(plant.type, store.gardenGrowthYears).estimatedHeightM.toFixed(1) }} m
+                </span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Placed garden items list -->
+        <div class="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-xs font-bold text-slate-800">
+              <Cms k="garden.placedTitle" />
+              <span v-if="store.gardenItems.length > 0" class="ml-1 text-slate-400">({{ store.gardenItems.length }})</span>
+            </p>
+            <button
+              v-if="store.gardenItems.length > 0"
+              id="garden-clear-all"
+              type="button"
+              class="text-[11px] font-semibold text-rose-600 hover:text-rose-700"
+              @click="store.clearGarden()"
+            >
+              <Cms k="garden.clearAll" />
+            </button>
+          </div>
+
+          <p v-if="store.gardenItems.length === 0" class="text-[11px] text-slate-500">
+            <Cms k="garden.emptyHint" />
+          </p>
+
+          <div v-else class="space-y-2">
+            <div
+              v-for="item in store.gardenItems"
+              :key="item.id"
+              class="rounded-lg border p-2 transition-colors"
+              :class="
+                store.selectedGardenItemId === item.id
+                  ? 'border-emerald-700 bg-emerald-50/50'
+                  : 'border-slate-200 bg-slate-50/60'
+              "
+              @click="store.selectGardenItem(item.id)"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span class="truncate text-xs font-bold text-slate-800">
+                  <Cms :k="`garden.item_${item.type}`" />
+                </span>
+                <div class="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    class="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:border-slate-300"
+                    @click.stop="store.rotateGardenItem(item.id)"
+                  >
+                    <Cms k="garden.rotate" /> 45°
+                  </button>
+                  <button
+                    type="button"
+                    class="rounded-md border border-rose-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-rose-600 hover:bg-rose-50"
+                    @click.stop="store.removeGardenItem(item.id)"
+                  >
+                    <Cms k="garden.remove" />
+                  </button>
+                </div>
+              </div>
+              <div v-if="item.type === 'hedge' || item.type === 'scandi_fence'" class="mt-2 flex items-center gap-2">
+                <span class="text-[10px] font-semibold text-slate-500 whitespace-nowrap">
+                  <Cms k="garden.hedgeLength" />: {{ (item.lengthM ?? (item.type === 'scandi_fence' ? 2.4 : 2.2)).toFixed(1) }} m
+                </span>
+                <input
+                  type="range"
+                  min="1"
+                  max="6"
+                  step="0.2"
+                  :value="item.lengthM ?? (item.type === 'scandi_fence' ? 2.4 : 2.2)"
+                  class="flex-1 accent-emerald-800 cursor-pointer"
+                  @click.stop
+                  @input="store.resizeGardenHedge(item.id, Number(($event.target as HTMLInputElement).value))"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </template>
+
   </div>
   </Transition>
 </template>
@@ -3323,6 +3509,11 @@ import { computed, onMounted, ref, watch } from 'vue';
 import Cms from './Cms.vue';
 import CmsImage from './CmsImage.vue';
 import InteriorOptionsPanel from './options/InteriorOptionsPanel.vue';
+import {
+  GARDEN_CATALOG,
+  gardenGrowthMetrics,
+  type GardenGroundSurface
+} from '../three-engine/gardenElements';
 import {
   useConfigStore,
   WALL_THICKNESS_OPTIONS,
@@ -3402,6 +3593,13 @@ import {
   type SaunaWindowSize
 } from '../outside/terrace';
 import { useLabels } from '../i18n';
+
+const gardenGroundOptions: { id: GardenGroundSurface; labelKey: string; swatch: string }[] = [
+  { id: 'grid', labelKey: 'garden.groundGrid', swatch: '#e2e8f0' },
+  { id: 'lawn', labelKey: 'garden.groundLawn', swatch: '#739458' },
+  { id: 'gravel', labelKey: 'garden.groundGravel', swatch: '#c9c2b6' },
+  { id: 'stone', labelKey: 'garden.groundStone', swatch: '#b7b9bc' }
+];
 import CustomPaint from './CustomPaint.vue';
 import { paintTitle, readableInk } from '../color/paint';
 import { searchAction, searchRequest } from '../search/run';

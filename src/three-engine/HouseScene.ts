@@ -155,6 +155,12 @@ import {
   computeViewportPanScalars
 } from './viewportCenter';
 import {
+  buildGardenGroundMesh,
+  buildGardenItemModel,
+  type GardenGroundSurface,
+  type GardenItem
+} from './gardenElements';
+import {
   DEFAULT_WALKTHROUGH_SETTINGS,
   FIRST_PERSON_PIVOT_M,
   applyWalkthroughCameraModifiers,
@@ -222,6 +228,9 @@ export interface SceneConfig {
   stageWalkthroughHome?: boolean;
   /** User-adjusted interior furniture placements (house-local x, z, yaw). */
   furnitureOverrides?: Record<string, { x: number; z: number; yaw: number }>;
+  gardenGround?: GardenGroundSurface;
+  gardenGrowthYears?: number;
+  gardenItems?: GardenItem[];
   loftPlacement?: LoftPlacement;
   loftAreaSqMeters?: number;
   hasLoftStair?: boolean;
@@ -368,6 +377,8 @@ export class HouseScene {
   private dimensionsGroup: THREE.Group;
   private interiorGroup: THREE.Group;
   private readonly walkthroughFurniture = new THREE.Group();
+  private readonly gardenGroup = new THREE.Group();
+  private readonly gardenGroundGroup = new THREE.Group();
   private activeFramingMat = new THREE.MeshStandardMaterial({
     color: '#f59e0b',
     emissive: '#b45309',
@@ -457,6 +468,19 @@ export class HouseScene {
     halfD: number;
     hasMoved: boolean;
   } | null = null;
+  private selectedGardenItemId: string | null = null;
+  private draggingGardenItem: {
+    id: string;
+    group: THREE.Group;
+    pointerId: number;
+    startX: number;
+    startZ: number;
+    startY: number;
+    currentX: number;
+    currentZ: number;
+    startPt: { x: number; y: number; z: number };
+    hasMoved: boolean;
+  } | null = null;
   private draggingRoom: {
     roomId: string;
     pointerId: number;
@@ -522,6 +546,8 @@ export class HouseScene {
   } | null) => void;
   public onFixtureMove?: (id: string, edit: HouseLightEdit) => void;
   public onFurnitureMove?: (id: string, pos: { x: number; z: number; yaw: number }) => void;
+  public onGardenItemMove?: (id: string, pos: { x: number; z: number; yaw: number }) => void;
+  public onGardenItemSelect?: (id: string | null) => void;
   public onFixtureDelete?: (id: string) => void;
   public onMeasureCursor?: (point: { x: number; y: number; z: number } | null) => void;
   public onMeasureScreen?: (screen: {
@@ -783,6 +809,8 @@ export class HouseScene {
     this.houseGroup.add(this.interiorGroup);
     this.walkthroughFurniture.visible = false;
     this.houseGroup.add(this.walkthroughFurniture);
+    this.houseGroup.add(this.gardenGroup);
+    this.scene.add(this.gardenGroundGroup);
     this.scene.add(this.houseGroup);
     this.scene.add(this.concreteGroup);
     this.scene.add(this.dimensionsGroup);
@@ -1491,19 +1519,19 @@ export class HouseScene {
   }
 
   private onGlobalPointerMove = (e: PointerEvent) => {
-    if (this.draggingSlot || this.draggingRoom || this.draggingFixture || this.draggingFurniture) {
+    if (this.draggingSlot || this.draggingRoom || this.draggingFixture || this.draggingFurniture || this.draggingGardenItem) {
       this.handlePointerMove(e);
     }
   };
 
   private onGlobalPointerUp = (e: PointerEvent) => {
-    if (this.draggingSlot || this.draggingRoom || this.draggingFixture || this.draggingFurniture) {
+    if (this.draggingSlot || this.draggingRoom || this.draggingFixture || this.draggingFurniture || this.draggingGardenItem) {
       this.handlePointerUp(e);
     }
   };
 
   private onGlobalKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && (this.draggingSlot || this.draggingRoom || this.draggingFixture || this.draggingFurniture)) {
+    if (e.key === 'Escape' && (this.draggingSlot || this.draggingRoom || this.draggingFixture || this.draggingFurniture || this.draggingGardenItem)) {
       this.cancelActiveDrag();
     }
   };
@@ -1634,6 +1662,28 @@ export class HouseScene {
     const rect = this.container.getBoundingClientRect();
     this.mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     this.mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+    if (this.draggingGardenItem) {
+      const drag = this.draggingGardenItem;
+      const pt = this.roomPointAt(e.clientX, e.clientY, 0);
+      if (pt) {
+        const dx = pt.x - drag.startPt.x;
+        const dz = pt.z - drag.startPt.z;
+        const rawX = Math.round((drag.startX + dx) * 20) / 20;
+        const rawZ = Math.round((drag.startZ + dz) * 20) / 20;
+        const clampedX = Math.max(-14, Math.min(14, rawX));
+        const clampedZ = Math.max(-14, Math.min(14, rawZ));
+        const snapY = this.gardenSurfaceY(clampedX, clampedZ);
+        drag.group.position.set(clampedX, snapY, clampedZ);
+        if (Math.abs(clampedX - drag.startX) > 0.01 || Math.abs(clampedZ - drag.startZ) > 0.01) {
+          drag.hasMoved = true;
+        }
+        drag.currentX = clampedX;
+        drag.currentZ = clampedZ;
+        this.requestRender();
+      }
+      return;
+    }
 
     if (this.draggingFurniture && !this.outsideShell()) {
       const drag = this.draggingFurniture;
@@ -1871,6 +1921,22 @@ export class HouseScene {
       if (drag.hasMoved) this.onFixtureMove?.(drag.id, drag.currentEdit);
       return;
     }
+    if (this.draggingGardenItem) {
+      const drag = this.draggingGardenItem;
+      this.draggingGardenItem = null;
+      this.controls.enabled = true;
+      this.container.style.cursor = 'grab';
+      this.detachGlobalDragListeners();
+      this.onDragStateChange?.(false);
+      if (drag.hasMoved) {
+        this.onGardenItemMove?.(drag.id, {
+          x: drag.currentX,
+          z: drag.currentZ,
+          yaw: drag.group.rotation.y
+        });
+      }
+      return;
+    }
     if (this.draggingFurniture) {
       const drag = this.draggingFurniture;
       this.draggingFurniture = null;
@@ -1958,6 +2024,13 @@ export class HouseScene {
       this.controls.enabled = true;
       this.updateFixtureSelectionBox();
       this.container.style.cursor = 'grab';
+    }
+    if (this.draggingGardenItem) {
+      const drag = this.draggingGardenItem;
+      drag.group.position.set(drag.startX, drag.startY, drag.startZ);
+      this.draggingGardenItem = null;
+      this.controls.enabled = true;
+      this.container.style.cursor = 'default';
     }
     if (this.draggingFurniture) {
       const drag = this.draggingFurniture;
@@ -2183,6 +2256,52 @@ export class HouseScene {
 
     this.raycaster.setFromCamera(this.mouse, this.camera);
 
+    // Movable garden items (trees, hedges, shrubs, planters) in Outside mode: click & drag to place on yard or terrace, R to rotate
+    if (
+      this.outsideShell()
+      && this.currentConfig.interactionMode === 'default'
+      && this.gardenGroup.children.length > 0
+    ) {
+      const findGardenGroup = (obj: THREE.Object3D): THREE.Group | null => {
+        let cur: THREE.Object3D | null = obj;
+        while (cur && cur !== this.gardenGroup) {
+          if (cur instanceof THREE.Group && typeof cur.userData?.gardenItemId === 'string') {
+            return cur;
+          }
+          cur = cur.parent;
+        }
+        return null;
+      };
+      const gardenHits = this.raycaster.intersectObjects(this.gardenGroup.children, true);
+      const gardenGroup = gardenHits[0] ? findGardenGroup(gardenHits[0].object) : null;
+      if (gardenGroup) {
+        const gid = String(gardenGroup.userData.gardenItemId);
+        this.selectedGardenItemId = gid;
+        this.onGardenItemSelect?.(gid);
+        const pt = this.roomPointAt(e.clientX, e.clientY, 0);
+        if (pt) {
+          this.draggingGardenItem = {
+            id: gid,
+            group: gardenGroup,
+            pointerId: e.pointerId,
+            startX: gardenGroup.position.x,
+            startZ: gardenGroup.position.z,
+            startY: gardenGroup.position.y,
+            currentX: gardenGroup.position.x,
+            currentZ: gardenGroup.position.z,
+            startPt: pt,
+            hasMoved: false
+          };
+          this.container.style.cursor = 'grabbing';
+          this.controls.enabled = false;
+          this.attachGlobalDragListeners();
+          this.onDragStateChange?.(true);
+          e.stopPropagation();
+          return;
+        }
+      }
+    }
+
     // Movable staged furniture in Interior and Loft modes (click & drag to reposition, R to rotate)
     if (
       !this.outsideShell()
@@ -2377,6 +2496,81 @@ export class HouseScene {
     this.onPanelClick?.(id, screenX, screenY);
   }
 
+  /**
+   * Return the vertical resting elevation for a garden item at house-local (x, z):
+   * snaps to 0.28 m when placed over an active terrace deck, or 0 m on the yard ground.
+   */
+  private gardenSurfaceY(x: number, z: number): number {
+    const shell = this.timberShell();
+    const halfW = shell.widthM / 2;
+    const halfD = shell.depthM / 2;
+    const terraces = this.currentConfig.terraces ?? [];
+    for (const terrace of terraces) {
+      const depth = Math.max(0.6, terrace.depth);
+      if (terrace.side === 'front' && z >= halfD - 0.05 && z <= halfD + depth + 0.05 && Math.abs(x) <= halfW + 0.1) {
+        return 0.28;
+      }
+      if (terrace.side === 'back' && z <= -halfD + 0.05 && z >= -(halfD + depth + 0.05) && Math.abs(x) <= halfW + 0.1) {
+        return 0.28;
+      }
+      if (terrace.side === 'left' && x <= -halfW + 0.05 && x >= -(halfW + depth + 0.05) && Math.abs(z) <= halfD + 0.1) {
+        return 0.28;
+      }
+      if (terrace.side === 'right' && x >= halfW - 0.05 && x <= halfW + depth + 0.05 && Math.abs(z) <= halfD + 0.1) {
+        return 0.28;
+      }
+    }
+    // Check corner deck fills when two adjacent full terraces meet
+    const fullBySide = new Map(terraces.filter((t) => t.span === 'full').map((t) => [t.side, t.depth]));
+    const checkCorner = (
+      sideA: 'front' | 'back',
+      sideB: 'left' | 'right',
+      xSign: -1 | 1,
+      zSign: -1 | 1
+    ) => {
+      const dA = fullBySide.get(sideA);
+      const dB = fullBySide.get(sideB);
+      if (!dA || !dB) return false;
+      const inX = xSign > 0 ? x >= halfW && x <= halfW + dB : x <= -halfW && x >= -(halfW + dB);
+      const inZ = zSign > 0 ? z >= halfD && z <= halfD + dA : z <= -halfD && z >= -(halfD + dA);
+      return inX && inZ;
+    };
+    if (
+      checkCorner('front', 'left', -1, 1)
+      || checkCorner('front', 'right', 1, 1)
+      || checkCorner('back', 'left', -1, -1)
+      || checkCorner('back', 'right', 1, -1)
+    ) {
+      return 0.28;
+    }
+    return 0;
+  }
+
+  /** Rebuild the yard ground surface and all placed 3D garden plants/trees/hedges/planters. */
+  private rebuildGarden() {
+    disposeGroupChildren(this.gardenGroup);
+    disposeGroupChildren(this.gardenGroundGroup);
+
+    const shell = this.timberShell();
+    const surface = this.currentConfig.gardenGround ?? 'grid';
+    const groundMesh = buildGardenGroundMesh(surface, shell.widthM, shell.depthM);
+    if (groundMesh) {
+      groundMesh.position.x = shell.x;
+      groundMesh.position.z = shell.z;
+      this.gardenGroundGroup.add(groundMesh);
+    }
+
+    const growthYears = this.currentConfig.gardenGrowthYears ?? 1;
+    const items = this.currentConfig.gardenItems ?? [];
+    for (const item of items) {
+      const model = buildGardenItemModel(item, growthYears);
+      const y = this.gardenSurfaceY(item.x, item.z);
+      model.position.set(item.x, y, item.z);
+      model.rotation.y = item.yaw ?? 0;
+      this.gardenGroup.add(model);
+    }
+  }
+
   public rebuildScene() {
     this.framingPickCandidates = null;
     this.lastSlotScreenPos = null;
@@ -2400,6 +2594,7 @@ export class HouseScene {
     this.interiorDimAnchors = [];
     // We preserve interiorGroup so rooms don't disappear when resizing the house or changing materials.
     disposeGroupChildren(this.dimensionsGroup);
+    this.rebuildGarden();
     if (this.highlightBox) {
       this.scene.remove(this.highlightBox);
       this.highlightBox = null;
@@ -10081,6 +10276,20 @@ export class HouseScene {
       this.requestRender();
       return;
     }
+    const configKeys = Object.keys(config);
+    if (
+      configKeys.length > 0
+      && configKeys.every((k) => k === 'gardenGround' || k === 'gardenGrowthYears' || k === 'gardenItems')
+    ) {
+      if (config.gardenGround !== undefined) this.currentConfig.gardenGround = config.gardenGround;
+      if (config.gardenGrowthYears !== undefined) this.currentConfig.gardenGrowthYears = config.gardenGrowthYears;
+      if (config.gardenItems !== undefined) this.currentConfig.gardenItems = config.gardenItems;
+      if (!this.draggingGardenItem) {
+        this.rebuildGarden();
+      }
+      this.requestRender();
+      return;
+    }
     Object.assign(this.currentConfig, config);
     if (config.daylightMode) {
       this.daylightMode = config.daylightMode;
@@ -12976,6 +13185,40 @@ export class HouseScene {
   }
 
   private onWalkthroughKeyDown = (e: KeyboardEvent) => {
+    // Allow rotating selected garden item with 'R' key in Outside mode
+    if (
+      !this.walkthrough?.active
+      && this.outsideShell()
+      && this.selectedGardenItemId
+      && (e.key === 'r' || e.key === 'R')
+      && !e.metaKey
+      && !e.ctrlKey
+      && !e.altKey
+    ) {
+      const target = e.target as HTMLElement | null;
+      if (
+        !target
+        || (target.tagName !== 'INPUT'
+          && target.tagName !== 'TEXTAREA'
+          && target.tagName !== 'SELECT'
+          && !target.isContentEditable)
+      ) {
+        const gItem = this.gardenGroup.children.find(
+          (c) => c.userData?.gardenItemId === this.selectedGardenItemId
+        );
+        if (gItem) {
+          e.preventDefault();
+          gItem.rotation.y += Math.PI / 4;
+          this.onGardenItemMove?.(this.selectedGardenItemId, {
+            x: gItem.position.x,
+            z: gItem.position.z,
+            yaw: gItem.rotation.y
+          });
+          this.requestRender();
+          return;
+        }
+      }
+    }
     // Allow rotating selected interior furniture with 'R' key in Interior mode
     if (
       !this.walkthrough?.active
@@ -13741,7 +13984,7 @@ export class HouseScene {
       this.cameraFlight || this.ghostFlight || this.shellFlight || walkthroughRunning || this.walkFlight || keyboardWalking || saunaDoorMoving
     );
     const activeInteraction = Boolean(
-      this.draggingRoom || this.draggingSlot || this.draggingFixture || this.draggingFurniture || this.measuring
+      this.draggingRoom || this.draggingSlot || this.draggingFixture || this.draggingFurniture || this.draggingGardenItem || this.measuring
     );
 
     if (!controlsMoved && !animating && !activeInteraction && !this.needsRender) {
@@ -13839,6 +14082,7 @@ export class HouseScene {
     this.interiorDimAnchors = [];
     disposeGroupChildren(this.interiorDimensionsGroup);
     disposeGroupChildren(this.dimensionsGroup);
+    this.rebuildGarden();
     disposeGroupChildren(this.interiorGroup);
     disposeGroupChildren(this.walkthroughFurniture);
     this.groundMesh = null;

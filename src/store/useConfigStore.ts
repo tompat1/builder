@@ -153,8 +153,19 @@ export type CameraView = {
   tz: number;
 };
 
+import {
+  GARDEN_CATALOG,
+  GARDEN_GROUND_SURFACES,
+  GARDEN_ITEM_TYPES,
+  type GardenGroundSurface,
+  type GardenItem,
+  type GardenItemType
+} from '../three-engine/gardenElements';
+
+export type { GardenGroundSurface, GardenItem, GardenItemType };
+
 export type ViewMode = 'utsida' | 'insida' | 'blueprint';
-export type CategoryKey = 'size' | 'color' | 'roof' | 'loft' | 'interior' | 'doors' | 'windows' | 'gates' | 'extras';
+export type CategoryKey = 'size' | 'color' | 'roof' | 'loft' | 'interior' | 'doors' | 'windows' | 'gates' | 'extras' | 'garden';
 export type MaterialKey = 'wood' | 'falurod' | 'grey' | 'white' | 'black';
 
 /** What the paint brush applies to when clicking the house. */
@@ -883,6 +894,11 @@ export const useConfigStore = defineStore('config', () => {
   // Interior rooms
   const placedRooms = ref<Record<string, PlacedRoom>>({});
   const furnitureOverrides = ref<Record<string, FurnitureOverride>>({});
+  // Garden & plants
+  const gardenGround = ref<GardenGroundSurface>('grid');
+  const gardenGrowthYears = ref(1);
+  const gardenItems = ref<GardenItem[]>([]);
+  const selectedGardenItemId = ref<string | null>(null);
   /** Stugan V4: bedroom partitions stay unlocked until the stair solution is accepted. */
   const stuganBedroomWallsLocked = ref(false);
   const selectedRoomId = ref<string | null>(null);
@@ -1108,6 +1124,9 @@ export const useConfigStore = defineStore('config', () => {
       notes: notes.value,
       placedRooms: placedRooms.value,
       furnitureOverrides: furnitureOverrides.value,
+      gardenGround: gardenGround.value,
+      gardenGrowthYears: gardenGrowthYears.value,
+      gardenItems: gardenItems.value,
       stuganBedroomWallsLocked: stuganBedroomWallsLocked.value,
       floorPlanDone: floorPlanDone.value,
       showInnerWalls: showInnerWalls.value
@@ -1266,6 +1285,33 @@ export const useConfigStore = defineStore('config', () => {
       }
       placedRooms.value = acceptPlacedRooms(data.placedRooms);
       furnitureOverrides.value = acceptFurnitureOverrides(data.furnitureOverrides);
+      gardenGround.value = GARDEN_GROUND_SURFACES.has(data.gardenGround) ? data.gardenGround : 'grid';
+      gardenGrowthYears.value =
+        typeof data.gardenGrowthYears === 'number' && Number.isFinite(data.gardenGrowthYears)
+          ? Math.min(5, Math.max(1, Math.round(data.gardenGrowthYears)))
+          : 1;
+      gardenItems.value = Array.isArray(data.gardenItems)
+        ? data.gardenItems
+            .filter(
+              (item: unknown): item is GardenItem =>
+                Boolean(item)
+                && typeof item === 'object'
+                && typeof (item as GardenItem).id === 'string'
+                && GARDEN_ITEM_TYPES.has((item as GardenItem).type)
+                && Number.isFinite((item as GardenItem).x)
+                && Number.isFinite((item as GardenItem).z)
+            )
+            .map((item: GardenItem) => ({
+              id: item.id,
+              type: item.type,
+              x: Math.round(item.x * 100) / 100,
+              z: Math.round(item.z * 100) / 100,
+              yaw: Number.isFinite(item.yaw) ? Math.round((item.yaw ?? 0) * 1000) / 1000 : 0,
+              ...(item.type === 'hedge' || item.type === 'scandi_fence'
+                ? { lengthM: Math.min(6, Math.max(0.8, Number(item.lengthM) || (item.type === 'scandi_fence' ? 2.4 : 2.2))) }
+                : {})
+            }))
+        : [];
       stuganBedroomWallsLocked.value =
         isStuganV4(data.selectedSizeId) && data.stuganBedroomWallsLocked === true;
       if (data.selectedSizeId === 'size-paabyggnad') {
@@ -1413,6 +1459,124 @@ export const useConfigStore = defineStore('config', () => {
   const resetFurnitureOverrides = () => {
     if (Object.keys(furnitureOverrides.value).length === 0) return;
     furnitureOverrides.value = {};
+    saveSnapshot();
+  };
+
+  const setGardenGround = (surface: GardenGroundSurface) => {
+    if (!GARDEN_GROUND_SURFACES.has(surface) || gardenGround.value === surface) return;
+    gardenGround.value = surface;
+    saveSnapshot();
+  };
+
+  const setGardenGrowthYears = (years: number) => {
+    const clamped = Math.min(5, Math.max(1, Math.round(years)));
+    if (gardenGrowthYears.value === clamped) return;
+    gardenGrowthYears.value = clamped;
+    saveSnapshot();
+  };
+
+  const selectGardenItem = (id: string | null) => {
+    selectedGardenItemId.value = id && gardenItems.value.some((it) => it.id === id) ? id : null;
+  };
+
+  const addGardenItem = (type: GardenItemType) => {
+    if (!GARDEN_ITEM_TYPES.has(type)) return null;
+    const entry = GARDEN_CATALOG.find((c) => c.type === type);
+    const halfW = (dimensions.value?.width ?? 6000) / 2000;
+    const halfD = (dimensions.value?.depth ?? 5000) / 2000;
+    const idx = gardenItems.value.length;
+
+    // Pick a clean default spot: planters near front terrace/deck, trees & hedges fanned around the yard
+    let x = 0;
+    let z = halfD + 1.6;
+    if (entry?.prefersTerrace) {
+      const frontTerrace = terraces.value.find((t) => t.side === 'front');
+      const offset = ((idx % 5) - 2) * 0.95;
+      x = Math.round(offset * 100) / 100;
+      z = frontTerrace
+        ? Math.round((halfD + Math.min(Math.max(0.4, frontTerrace.depth - 0.4), 1.0)) * 100) / 100
+        : Math.round((halfD + 0.95) * 100) / 100;
+    } else if (type === 'hedge' || type === 'scandi_fence') {
+      const side = idx % 2 === 0 ? -1 : 1;
+      x = Math.round(side * (halfW + 1.85) * 100) / 100;
+      z = Math.round((((Math.floor(idx / 2) % 3) - 1) * 2.4) * 100) / 100;
+    } else if (type === 'vine_trellis') {
+      const side = idx % 2 === 0 ? 1 : -1;
+      x = Math.round(side * (halfW + 2.2) * 100) / 100;
+      z = Math.round((halfD * 0.4) * 100) / 100;
+    } else {
+      const spots: [number, number][] = [
+        [-(halfW + 1.85), halfD + 1.4],
+        [halfW + 1.85, halfD + 1.4],
+        [-(halfW + 2.1), -0.4],
+        [halfW + 2.1, -0.4],
+        [-(halfW + 1.6), -(halfD + 1.6)],
+        [halfW + 1.6, -(halfD + 1.6)],
+        [0, halfD + 2.8]
+      ];
+      const [sx, sz] = spots[idx % spots.length];
+      const ring = Math.floor(idx / spots.length);
+      x = Math.round((sx + ring * 0.85) * 100) / 100;
+      z = Math.round((sz + ring * 0.7) * 100) / 100;
+    }
+
+    const id = `garden_${type}_${Date.now().toString(36)}_${idx}`;
+    const item: GardenItem = {
+      id,
+      type,
+      x,
+      z,
+      yaw: type === 'hedge' || type === 'scandi_fence' ? Math.PI / 2 : 0,
+      ...(type === 'hedge' ? { lengthM: 2.2 } : {}),
+      ...(type === 'scandi_fence' ? { lengthM: 2.4 } : {})
+    };
+    gardenItems.value = [...gardenItems.value, item];
+    selectedGardenItemId.value = id;
+    saveSnapshot();
+    return id;
+  };
+
+  const moveGardenItem = (id: string, pos: { x: number; z: number; yaw?: number }) => {
+    const idx = gardenItems.value.findIndex((it) => it.id === id);
+    if (idx < 0 || !Number.isFinite(pos.x) || !Number.isFinite(pos.z)) return;
+    const next = [...gardenItems.value];
+    const cur = next[idx];
+    next[idx] = {
+      ...cur,
+      x: Math.round(pos.x * 100) / 100,
+      z: Math.round(pos.z * 100) / 100,
+      yaw: pos.yaw !== undefined && Number.isFinite(pos.yaw) ? Math.round(pos.yaw * 1000) / 1000 : (cur.yaw ?? 0)
+    };
+    gardenItems.value = next;
+    saveSnapshot();
+  };
+
+  const rotateGardenItem = (id: string, deltaRad = Math.PI / 4) => {
+    const item = gardenItems.value.find((it) => it.id === id);
+    if (!item) return;
+    moveGardenItem(id, { x: item.x, z: item.z, yaw: (item.yaw ?? 0) + deltaRad });
+  };
+
+  const resizeGardenHedge = (id: string, lengthM: number) => {
+    const idx = gardenItems.value.findIndex((it) => it.id === id);
+    if (idx < 0 || !Number.isFinite(lengthM)) return;
+    const next = [...gardenItems.value];
+    next[idx] = { ...next[idx], lengthM: Math.round(Math.min(6, Math.max(0.8, lengthM)) * 10) / 10 };
+    gardenItems.value = next;
+    saveSnapshot();
+  };
+
+  const removeGardenItem = (id: string) => {
+    if (!gardenItems.value.some((it) => it.id === id)) return;
+    gardenItems.value = gardenItems.value.filter((it) => it.id !== id);
+    if (selectedGardenItemId.value === id) selectedGardenItemId.value = null;
+    saveSnapshot();
+  };
+
+  const clearGarden = () => {
+    if (gardenItems.value.length === 0 && gardenGround.value === 'grid') return;
+    gardenItems.value = [];
+    selectedGardenItemId.value = null;
     saveSnapshot();
   };
 
@@ -3477,6 +3641,19 @@ export const useConfigStore = defineStore('config', () => {
     furnitureOverrides,
     setFurnitureOverride,
     resetFurnitureOverrides,
+    gardenGround,
+    gardenGrowthYears,
+    gardenItems,
+    selectedGardenItemId,
+    setGardenGround,
+    setGardenGrowthYears,
+    selectGardenItem,
+    addGardenItem,
+    moveGardenItem,
+    rotateGardenItem,
+    resizeGardenHedge,
+    removeGardenItem,
+    clearGarden,
     stuganBedroomWallsLocked,
     stuganConflicts,
     stuganStair,

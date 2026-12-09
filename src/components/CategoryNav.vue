@@ -92,6 +92,12 @@
           <path d="M3 9h8v12" />
           <path d="M15 3v8h6" />
         </svg>
+        <svg v-else-if="cat.id === 'garden'" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22V10" />
+          <path d="M12 13C7.5 13 5 9.8 5 6.5C8.5 6.5 11.2 8.2 12 11" />
+          <path d="M12 10C16 10 19 7.2 19 3.5C15.2 3.5 12.8 5.5 12 8.5" />
+          <path d="M7 22h10" />
+        </svg>
       </span>
 
       <span class="text-[11px] font-medium tracking-tight whitespace-nowrap">
@@ -155,6 +161,7 @@ const categories: { id: CategoryKey }[] = [
   { id: 'doors' },
   { id: 'windows' },
   { id: 'extras' },
+  { id: 'garden' },
   { id: 'loft' },
   { id: 'interior' }
 ];

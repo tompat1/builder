@@ -707,6 +707,9 @@ onMounted(() => {
       hasLoft: store.hasLoft,
       stageWalkthroughHome: !['size-sauna', 'size-shed', 'size-garage'].includes(store.selectedSizeId),
       furnitureOverrides: store.furnitureOverrides,
+      gardenGround: store.gardenGround,
+      gardenGrowthYears: store.gardenGrowthYears,
+      gardenItems: store.gardenItems,
       loftCount: store.loftCount,
       loftPlacement: store.loftPlacement,
       loftAreaSqMeters: store.selectedLoftSize,
@@ -862,6 +865,12 @@ onMounted(() => {
     };
     engine.onFurnitureMove = (id, pos) => {
       store.setFurnitureOverride(id, pos);
+    };
+    engine.onGardenItemMove = (id, pos) => {
+      store.moveGardenItem(id, pos);
+    };
+    engine.onGardenItemSelect = (id) => {
+      store.selectGardenItem(id);
     };
     engine.onFixtureDelete = (id) => {
       store.deleteHouseLight(id);
@@ -1108,6 +1117,14 @@ watch(
 );
 
 watch(
+  [() => store.gardenGround, () => store.gardenGrowthYears, () => store.gardenItems] as const,
+  ([gardenGround, gardenGrowthYears, gardenItems]) => {
+    engine?.updateConfig({ gardenGround, gardenGrowthYears, gardenItems });
+  },
+  { deep: true }
+);
+
+watch(
   [() => store.dimensions, () => store.wallThicknessMm] as const,
   ([dims, wallThicknessMm]) => {
     engine?.updateConfig({
@@ -1134,6 +1151,9 @@ watch(
       concreteBase: id === 'size-paabyggnad',
       stageWalkthroughHome: !['size-sauna', 'size-shed', 'size-garage'].includes(id),
       furnitureOverrides: store.furnitureOverrides,
+      gardenGround: store.gardenGround,
+      gardenGrowthYears: store.gardenGrowthYears,
+      gardenItems: store.gardenItems,
       concreteWidthMm: width,
       concreteDepthMm: depth,
       concreteHeightMm: height,
