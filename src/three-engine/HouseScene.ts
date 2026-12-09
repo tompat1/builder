@@ -611,8 +611,11 @@ export class HouseScene {
   private walkFlight: {
     fromPos: THREE.Vector3;
     toPos: THREE.Vector3;
-    fromTarget: THREE.Vector3;
-    toTarget: THREE.Vector3;
+    fromYaw: number;
+    toYaw: number;
+    fromPitch: number;
+    toPitch: number;
+    turnAround: boolean;
     started: number;
     duration: number;
     stepCount: number;
@@ -12644,7 +12647,7 @@ export class HouseScene {
     const currentLookDir = new THREE.Vector3();
     this.camera.getWorldDirection(currentLookDir);
 
-    let pose: { position: THREE.Vector3; target: THREE.Vector3 };
+    let pose: { position: THREE.Vector3; target: THREE.Vector3; turnAround?: boolean };
     if (point.inSauna) {
       const eyeY = point.y + 1.52 + this.walkthroughSettings.eyeLevelOffset;
       const moveDir = new THREE.Vector3(
@@ -12659,8 +12662,25 @@ export class HouseScene {
       moveDir.normalize();
       const position = new THREE.Vector3(point.x, eyeY, point.z);
       const target = position.clone().addScaledVector(moveDir, FIRST_PERSON_PIVOT_M);
-      pose = { position, target };
+      pose = { position, target, turnAround: false };
     } else {
+      const wallBoxes = this.interiorGroup.children
+        .filter((child) => {
+          if (child.userData?.type !== 'room_zone') return false;
+          if (child.userData.wallsVisible === false) return false;
+          const onLoft = isLoftRoom(child.position.y);
+          return isLoftTarget ? onLoft : !onLoft;
+        })
+        .map((child) => {
+          const rw = Number(child.userData.w ?? 2);
+          const rd = Number(child.userData.d ?? 2);
+          return {
+            minX: shell.x + child.position.x - rw / 2,
+            maxX: shell.x + child.position.x + rw / 2,
+            minZ: shell.z + child.position.z - rd / 2,
+            maxZ: shell.z + child.position.z + rd / 2
+          };
+        });
       pose = computeFirstPersonWalkPose({
         clickedPoint: point,
         currentPos: this.camera.position,
@@ -12675,7 +12695,8 @@ export class HouseScene {
         interiorFloorY: INTERIOR_FLOOR_TOP,
         loftWalkY,
         eyeLevelOffset: this.walkthroughSettings.eyeLevelOffset,
-        ceilingYAtPoint
+        ceilingYAtPoint,
+        wallBoxes
       });
     }
 
@@ -12688,15 +12709,25 @@ export class HouseScene {
 
     const travelDist = this.camera.position.distanceTo(pose.position);
     const horizontalDist = Math.hypot(pose.position.x - this.camera.position.x, pose.position.z - this.camera.position.z);
-    const duration = Math.min(1150, Math.max(420, travelDist * 270));
+    const turnAround = Boolean(pose.turnAround);
+    const duration = Math.min(1400, Math.max(420, travelDist * 270) + (turnAround ? 340 : 0));
     const stepCount = Math.abs(pose.position.y - this.camera.position.y) > 0.6
       ? 0
       : Math.max(2, Math.round(horizontalDist / 0.65));
+    const fromDir = this.controls.target.clone().sub(this.camera.position);
+    const toDir = pose.target.clone().sub(pose.position);
+    const fromYaw = Math.atan2(fromDir.x, fromDir.z);
+    const toYaw = Math.atan2(toDir.x, toDir.z);
+    const fromPitch = Math.atan2(fromDir.y, Math.hypot(fromDir.x, fromDir.z) || 1);
+    const toPitch = Math.atan2(toDir.y, Math.hypot(toDir.x, toDir.z) || 1);
     this.walkFlight = {
       fromPos: this.camera.position.clone(),
       toPos: pose.position,
-      fromTarget: this.controls.target.clone(),
-      toTarget: pose.target,
+      fromYaw,
+      toYaw,
+      fromPitch,
+      toPitch,
+      turnAround,
       started: performance.now(),
       duration,
       stepCount
@@ -12710,13 +12741,28 @@ export class HouseScene {
     const raw = (performance.now() - flight.started) / Math.max(1, flight.duration);
     const t = easeInOutCubic(raw);
     this.camera.position.lerpVectors(flight.fromPos, flight.toPos, t);
-    this.controls.target.lerpVectors(flight.fromTarget, flight.toTarget, t);
     if (flight.stepCount > 0 && raw < 1) {
       // Gentle 2.8 cm footstep cadence grounded on the floor, fading cleanly to 0 at start & stop
       const bob = Math.sin(t * Math.PI * flight.stepCount) * 0.028 * Math.sin(t * Math.PI);
       this.camera.position.y += bob;
-      this.controls.target.y += bob;
     }
+    // Smooth angular yaw/pitch interpolation so turning around near a wall pivots cleanly
+    // without ever passing controls.target through camera.position.
+    const rotT = flight.turnAround
+      ? easeInOutCubic(Math.max(0, (raw - 0.25) / 0.75))
+      : t;
+    const deltaYaw = Math.atan2(
+      Math.sin(flight.toYaw - flight.fromYaw),
+      Math.cos(flight.toYaw - flight.fromYaw)
+    );
+    const yaw = flight.fromYaw + deltaYaw * rotT;
+    const pitch = flight.fromPitch + (flight.toPitch - flight.fromPitch) * rotT;
+    const cosP = Math.cos(pitch);
+    this.controls.target.set(
+      this.camera.position.x + Math.sin(yaw) * cosP * FIRST_PERSON_PIVOT_M,
+      this.camera.position.y + Math.sin(pitch) * FIRST_PERSON_PIVOT_M,
+      this.camera.position.z + Math.cos(yaw) * cosP * FIRST_PERSON_PIVOT_M
+    );
     this.camera.lookAt(this.controls.target);
     if (this.walkthrough) {
       this.walkthrough.basePos.copy(this.camera.position);

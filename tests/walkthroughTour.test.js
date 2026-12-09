@@ -366,3 +366,50 @@ test('walkthrough always frames closed bathroom straight through its doorway and
   assert.ok((saunaOpen.saunaDoorOpen ?? 0) > 0.8);
   assert.ok(saunaView.position.z < -3.3, 'Sauna view steps through the open back wall into the sauna');
 });
+
+test('computeFirstPersonWalkPose turns around to face the room when clicking close to an exterior or interior wall', () => {
+  const shell = { x: 0, z: 0, widthM: 6.0, depthM: 6.6, heightM: 5.5 };
+  const bathroomWall = { minX: -2.0, maxX: 0.2, minZ: -3.1, maxZ: -1.0 };
+
+  // Walking north (-Z) up against the interior bathroom front wall turns back toward +Z (the open room)
+  const nearInteriorWall = computeFirstPersonWalkPose({
+    clickedPoint: { x: -0.9, y: 0.314, z: -0.6 },
+    currentPos: new THREE.Vector3(-0.9, 1.83, 1.4),
+    currentLookDir: new THREE.Vector3(0, 0, -1),
+    shell,
+    interiorFloorY: 0.314,
+    loftWalkY: null,
+    eyeLevelOffset: 0,
+    wallBoxes: [bathroomWall]
+  });
+  assert.equal(nearInteriorWall.turnAround, true);
+  assert.ok(nearInteriorWall.target.z > nearInteriorWall.position.z, 'Turns to face away from the interior bathroom wall (+Z)');
+
+  // Walking east (+X) up against the right exterior wall turns back toward -X
+  const nearExteriorWall = computeFirstPersonWalkPose({
+    clickedPoint: { x: 2.6, y: 0.314, z: 1.0 },
+    currentPos: new THREE.Vector3(0.5, 1.83, 1.0),
+    currentLookDir: new THREE.Vector3(1, 0, 0),
+    shell,
+    interiorFloorY: 0.314,
+    loftWalkY: null,
+    eyeLevelOffset: 0,
+    wallBoxes: [bathroomWall]
+  });
+  assert.equal(nearExteriorWall.turnAround, true);
+  assert.ok(nearExteriorWall.target.x < nearExteriorWall.position.x, 'Turns to face away from the right exterior wall (-X)');
+
+  // Clicking in the middle of the room keeps facing the direction of travel
+  const midRoom = computeFirstPersonWalkPose({
+    clickedPoint: { x: 0.8, y: 0.314, z: 1.0 },
+    currentPos: new THREE.Vector3(0.8, 1.83, 2.2),
+    currentLookDir: new THREE.Vector3(0, 0, -1),
+    shell,
+    interiorFloorY: 0.314,
+    loftWalkY: null,
+    eyeLevelOffset: 0,
+    wallBoxes: [bathroomWall]
+  });
+  assert.equal(midRoom.turnAround, false);
+  assert.ok(midRoom.target.z < midRoom.position.z, 'Keeps facing travel direction (-Z) in open floor');
+});

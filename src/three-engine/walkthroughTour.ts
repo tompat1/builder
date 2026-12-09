@@ -248,11 +248,14 @@ export interface FirstPersonWalkPose {
   position: THREE.Vector3;
   target: THREE.Vector3;
   isOnLoft: boolean;
+  turnAround: boolean;
 }
 
 /**
  * Compute the first-person standing camera position and look-around pivot target
  * when walking to a clicked floor or loft point inside the house.
+ * When landing close to an exterior or interior wall while facing into it, turns
+ * smoothly around to face back into the open room instead of staring into the wall.
  */
 export function computeFirstPersonWalkPose(args: {
   clickedPoint: { x: number; y: number; z: number };
@@ -263,6 +266,7 @@ export function computeFirstPersonWalkPose(args: {
   loftWalkY: number | null;
   eyeLevelOffset: number;
   ceilingYAtPoint?: number | null;
+  wallBoxes?: { minX: number; maxX: number; minZ: number; maxZ: number }[];
 }): FirstPersonWalkPose {
   const {
     clickedPoint,
@@ -272,7 +276,8 @@ export function computeFirstPersonWalkPose(args: {
     interiorFloorY,
     loftWalkY,
     eyeLevelOffset,
-    ceilingYAtPoint
+    ceilingYAtPoint,
+    wallBoxes
   } = args;
 
   const clamped = clampInside(clickedPoint.x, clickedPoint.z, shell, 0.38);
@@ -298,8 +303,58 @@ export function computeFirstPersonWalkPose(args: {
     ? travel.normalize()
     : new THREE.Vector3(currentLookDir.x, Math.max(-0.45, Math.min(0.45, currentLookDir.y)), currentLookDir.z).normalize();
 
+  // If landing close to an exterior or interior wall while facing into it, turn around to face the room
+  const wallProximity = 0.9;
+  const away = new THREE.Vector3(0, 0, 0);
+  const addAway = (nx: number, nz: number, dist: number) => {
+    if (dist >= 0 && dist < wallProximity) {
+      const weight = 1 - dist / wallProximity;
+      away.x += nx * weight;
+      away.z += nz * weight;
+    }
+  };
+  const extMinX = shell.x - shell.widthM / 2 + 0.18;
+  const extMaxX = shell.x + shell.widthM / 2 - 0.18;
+  const extMinZ = shell.z - shell.depthM / 2 + 0.18;
+  const extMaxZ = shell.z + shell.depthM / 2 - 0.18;
+  addAway(1, 0, clamped.x - extMinX);
+  addAway(-1, 0, extMaxX - clamped.x);
+  addAway(0, 1, clamped.z - extMinZ);
+  addAway(0, -1, extMaxZ - clamped.z);
+
+  if (wallBoxes) {
+    for (const b of wallBoxes) {
+      const inside = clamped.x > b.minX && clamped.x < b.maxX && clamped.z > b.minZ && clamped.z < b.maxZ;
+      if (inside) {
+        addAway(1, 0, clamped.x - b.minX);
+        addAway(-1, 0, b.maxX - clamped.x);
+        addAway(0, 1, clamped.z - b.minZ);
+        addAway(0, -1, b.maxZ - clamped.z);
+      } else {
+        if (clamped.x >= b.minX - 0.25 && clamped.x <= b.maxX + 0.25) {
+          addAway(0, -1, b.minZ - clamped.z);
+          addAway(0, 1, clamped.z - b.maxZ);
+        }
+        if (clamped.z >= b.minZ - 0.25 && clamped.z <= b.maxZ + 0.25) {
+          addAway(-1, 0, b.minX - clamped.x);
+          addAway(1, 0, clamped.x - b.maxX);
+        }
+      }
+    }
+  }
+
+  let turnAround = false;
+  if (away.lengthSq() > 1e-4) {
+    away.normalize();
+    const dot = lookDir.x * away.x + lookDir.z * away.z;
+    if (dot < 0.25) {
+      lookDir.set(away.x, 0, away.z);
+      turnAround = true;
+    }
+  }
+
   const target = position.clone().addScaledVector(lookDir, FIRST_PERSON_PIVOT_M);
-  return { position, target, isOnLoft };
+  return { position, target, isOnLoft, turnAround };
 }
 
 export function easeInOutCubic(t: number): number {
