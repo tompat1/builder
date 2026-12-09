@@ -12340,7 +12340,6 @@ export class HouseScene {
     if (this.walkthrough?.active) return;
     const isPan = this.currentConfig.cameraNavMode === 'pan';
     this.controls.enablePan = true;
-    this.applyCameraNavMode();
     this.controls.screenSpacePanning = isPan;
     this.controls.mouseButtons.LEFT = isPan ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
     this.controls.mouseButtons.RIGHT = isPan ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
