@@ -84,6 +84,10 @@ test.describe("3D Modular House Configurator", () => {
 
   test("starts and exits the walkthrough from fullscreen", async ({ page, isMobile }) => {
     test.skip(isMobile, "The fullscreen toolbar is desktop-only");
+    const cookieConsent = page.locator("#builder-cookie-consent");
+    if (await cookieConsent.isVisible()) {
+      await cookieConsent.getByRole("button", { name: "Endast nödvändiga" }).click();
+    }
     const moodClose = page.locator("#btn-mood-close");
     if (await moodClose.isVisible()) await moodClose.click();
 
