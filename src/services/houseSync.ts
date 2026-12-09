@@ -21,8 +21,21 @@ export function chooseWorkingHouse(input: {
   localAt: string;
   syncedAt: string;
   accountUpdatedAt?: string;
+  /** True when the browser's local house is an unmodified factory template. */
+  localIsFactory?: boolean;
+  /** Active house ID currently open in this browser's localStorage. */
+  localActiveId?: string;
+  /** Active house ID currently saved on the cloud account. */
+  accountActiveId?: string;
 }): 'account' | 'local' {
   if (!input.hasAccountHouse) return 'local';
+  // A factory template on a newly opened device must never overwrite a saved account house.
+  if (input.localIsFactory) return 'account';
+  // If this device holds a different house (or no house ID) than the account's active house,
+  // open the account house rather than clobbering it with another device's stale house.
+  if (input.accountActiveId && input.localActiveId !== input.accountActiveId) {
+    return 'account';
+  }
   if (input.accountUpdatedAt && (!input.localAt || input.accountUpdatedAt > input.localAt)) {
     return 'account';
   }

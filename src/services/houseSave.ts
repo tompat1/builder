@@ -231,7 +231,11 @@ function readAccountLocale() {
 
 /** Keep the language with the account so the next device opens in the same language. */
 export function saveAccountLocale() {
+  // Never overwrite the cloud active house from a fresh/unsynced device just because locale toggled.
+  const activeId = readActiveHouseId();
+  const { syncedAt } = readHouseStamps();
+  if (!activeId || !syncedAt) return;
   const config = readLocalHouse();
   if (!config) return;
-  void saveActiveHouse(config, readActiveHouseId() || undefined);
+  void saveActiveHouse(config, activeId);
 }

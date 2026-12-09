@@ -201,8 +201,30 @@ test('sign-in on another device opens the account house', () => {
     hasAccountHouse: true,
     localAt: '2026-10-21T21:00:00.000Z',
     syncedAt: '2026-10-21T19:00:00.000Z',
-    accountUpdatedAt: '2026-10-21T20:00:00.000Z'
+    accountUpdatedAt: '2026-10-21T20:00:00.000Z',
+    localActiveId: 'house-a',
+    accountActiveId: 'house-a'
   }), 'local');
+  // A fresh/factory house on a second device (e.g. iPad) never overwrites the account house even if localAt is newer.
+  assert.equal(chooseWorkingHouse({
+    hasAccountHouse: true,
+    localAt: '2026-12-09T02:45:00.000Z',
+    syncedAt: '2026-12-09T02:40:00.000Z',
+    accountUpdatedAt: '2026-12-09T02:30:00.000Z',
+    localIsFactory: true,
+    localActiveId: 'house-a',
+    accountActiveId: 'house-a'
+  }), 'account');
+  // Another device holding a DIFFERENT cached house ID never overwrites the account's active house on login.
+  assert.equal(chooseWorkingHouse({
+    hasAccountHouse: true,
+    localAt: '2026-12-09T02:45:00.000Z',
+    syncedAt: '2026-12-09T02:40:00.000Z',
+    accountUpdatedAt: '2026-12-09T02:30:00.000Z',
+    localIsFactory: false,
+    localActiveId: 'house-old-ipad',
+    accountActiveId: 'house-rodos-laptop'
+  }), 'account');
 });
 
 test('an active house can be the wrapped copy or the older bare config', () => {

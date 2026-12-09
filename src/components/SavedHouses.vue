@@ -780,7 +780,7 @@ function applyAccountHouse(config: unknown, id?: string, locale?: string) {
   if (id) {
     writeActiveHouseId(id);
     activeId.value = id;
-    attachThumb(id);
+    scheduleAttachThumb(id);
   }
   draft = JSON.stringify(store.exportHouse());
 }
@@ -798,20 +798,25 @@ async function adoptWorkingHouse() {
     const activeCloud = await getActiveHouse();
     const cloudConfig = accountHouseConfig(activeCloud);
     const stamps = readHouseStamps();
+    const localActiveId = readActiveHouseId();
+    const localIsFactory = Boolean(stored && store.isFactoryHouse(stored));
     const choice = chooseWorkingHouse({
       hasAccountHouse: cloudConfig != null,
       localAt: stamps.localAt,
       syncedAt: stamps.syncedAt,
-      accountUpdatedAt: typeof activeCloud?.updatedAt === 'string' ? activeCloud.updatedAt : ''
+      accountUpdatedAt: typeof activeCloud?.updatedAt === 'string' ? activeCloud.updatedAt : '',
+      localIsFactory,
+      localActiveId,
+      accountActiveId: typeof activeCloud?.activeId === 'string' ? activeCloud.activeId : ''
     });
     if (choice === 'account' && cloudConfig) {
       const same = stored != null && JSON.stringify(stored) === JSON.stringify(cloudConfig);
+      const hasUnsyncedLocal = Boolean(stamps.localAt && (!stamps.syncedAt || stamps.localAt > stamps.syncedAt));
       if (
         stored &&
-        stamps.localAt &&
-        !stamps.syncedAt &&
+        hasUnsyncedLocal &&
         !same &&
-        !store.isFactoryHouse(stored)
+        !localIsFactory
       ) {
         try {
           await saveNamedHouse(t('header.houseOnDevice'), stored);
@@ -823,7 +828,7 @@ async function adoptWorkingHouse() {
       opened = true;
       return;
     }
-    const needsUpload = Boolean(stored && localHouseNeedsUpload());
+    const needsUpload = Boolean(stored && !localIsFactory && localHouseNeedsUpload());
     if (!needsUpload && !cloudConfig) {
       let active = readActiveHouseId();
       if (!active) {
