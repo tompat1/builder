@@ -676,3 +676,215 @@ export function stepFirstPersonKeyboardMove(input: FirstPersonKeyboardMoveInput)
   );
   return { position: nextPos, target: nextTarget };
 }
+
+export interface WorldStairFlight {
+  bottom: { x: number; y: number; z: number };
+  top: { x: number; y: number; z: number };
+  width: number;
+}
+
+export interface WalkFlightSegment {
+  fromPos: THREE.Vector3;
+  toPos: THREE.Vector3;
+  fromYaw: number;
+  toYaw: number;
+  fromPitch: number;
+  toPitch: number;
+  duration: number;
+  stepCount: number;
+  stepBobM: number;
+  turnAround: boolean;
+}
+
+/**
+ * Build a multi-segment first-person animation that walks to the stair entry,
+ * climbs/descends step-by-step along the staircase slope with a realistic tread cadence,
+ * and steps onto the destination floor/loft.
+ */
+export function buildStairClimbPath(args: {
+  fromPos: { x: number; y: number; z: number };
+  fromLookDir: { x: number; y: number; z: number };
+  toPos: { x: number; y: number; z: number };
+  finalLookDir?: { x: number; y: number; z: number };
+  stair: WorldStairFlight;
+  direction: 'up' | 'down';
+  groundEyeY: number;
+  loftEyeY: number;
+  landingPoint?: { x: number; z: number };
+  turnAroundAtEnd?: boolean;
+}): WalkFlightSegment[] {
+  const {
+    fromPos,
+    fromLookDir,
+    toPos,
+    finalLookDir,
+    stair,
+    direction,
+    groundEyeY,
+    loftEyeY,
+    landingPoint,
+    turnAroundAtEnd
+  } = args;
+
+  const dx = stair.top.x - stair.bottom.x;
+  const dz = stair.top.z - stair.bottom.z;
+  const horizRun = Math.hypot(dx, dz) || 1;
+  const climbX = dx / horizRun;
+  const climbZ = dz / horizRun;
+  const climbYaw = Math.atan2(climbX, climbZ);
+  const descendYaw = Math.atan2(-climbX, -climbZ);
+
+  const footPos = new THREE.Vector3(
+    stair.bottom.x - climbX * 0.42,
+    groundEyeY,
+    stair.bottom.z - climbZ * 0.42
+  );
+  const topPos = new THREE.Vector3(
+    landingPoint ? landingPoint.x : stair.top.x + climbX * 0.45,
+    loftEyeY,
+    landingPoint ? landingPoint.z : stair.top.z + climbZ * 0.45
+  );
+
+  const startVec = new THREE.Vector3(fromPos.x, fromPos.y, fromPos.z);
+  const endVec = new THREE.Vector3(toPos.x, toPos.y, toPos.z);
+  let curPos = startVec.clone();
+  let curYaw = Math.atan2(fromLookDir.x, fromLookDir.z);
+  let curPitch = Math.atan2(fromLookDir.y, Math.hypot(fromLookDir.x, fromLookDir.z) || 1);
+
+  const segments: WalkFlightSegment[] = [];
+  const stairStart = direction === 'up' ? footPos : topPos;
+  const stairEnd = direction === 'up' ? topPos : footPos;
+  const stairYaw = direction === 'up' ? climbYaw : descendYaw;
+  const stairStartPitch = direction === 'up' ? 0.22 : -0.22;
+
+  // 1. Walk to the foot/top of the stairs if not already standing there
+  const approachDist = Math.hypot(stairStart.x - curPos.x, stairStart.z - curPos.z);
+  if (approachDist > 0.28) {
+    const approachYaw = Math.atan2(stairStart.x - curPos.x, stairStart.z - curPos.z);
+    segments.push({
+      fromPos: curPos.clone(),
+      toPos: stairStart.clone(),
+      fromYaw: curYaw,
+      toYaw: approachDist > 0.7 ? approachYaw : stairYaw,
+      fromPitch: curPitch,
+      toPitch: stairStartPitch * 0.5,
+      duration: Math.min(1050, Math.max(360, approachDist * 300)),
+      stepCount: Math.max(2, Math.round(approachDist / 0.6)),
+      stepBobM: 0.028,
+      turnAround: false
+    });
+    curPos = stairStart.clone();
+    curYaw = approachDist > 0.7 ? approachYaw : stairYaw;
+    curPitch = stairStartPitch * 0.5;
+  }
+
+  // 2. Step-by-step climb or descent along the staircase slope
+  const rise = Math.abs(stair.top.y - stair.bottom.y);
+  const treadSteps = Math.max(8, Math.min(15, Math.round(rise / 0.2)));
+  const climbDuration = Math.min(2100, Math.max(1250, treadSteps * 135));
+  segments.push({
+    fromPos: curPos.clone(),
+    toPos: stairEnd.clone(),
+    fromYaw: curYaw,
+    toYaw: stairYaw,
+    fromPitch: curPitch,
+    toPitch: stairStartPitch,
+    duration: climbDuration,
+    stepCount: treadSteps,
+    stepBobM: 0.048,
+    turnAround: false
+  });
+  curPos = stairEnd.clone();
+  curYaw = stairYaw;
+  curPitch = stairStartPitch;
+
+  // 3. Step off the landing onto the destination point and settle gaze horizontally
+  const exitDist = Math.hypot(endVec.x - curPos.x, endVec.z - curPos.z);
+  const resolvedFinalYaw = finalLookDir && Math.hypot(finalLookDir.x, finalLookDir.z) > 1e-4
+    ? Math.atan2(finalLookDir.x, finalLookDir.z)
+    : (exitDist > 0.25 ? Math.atan2(endVec.x - curPos.x, endVec.z - curPos.z) : stairYaw);
+  if (exitDist > 0.22) {
+    segments.push({
+      fromPos: curPos.clone(),
+      toPos: endVec.clone(),
+      fromYaw: curYaw,
+      toYaw: resolvedFinalYaw,
+      fromPitch: curPitch,
+      toPitch: 0,
+      duration: Math.min(1050, Math.max(360, exitDist * 280) + (turnAroundAtEnd ? 300 : 0)),
+      stepCount: Math.max(2, Math.round(exitDist / 0.6)),
+      stepBobM: 0.028,
+      turnAround: Boolean(turnAroundAtEnd)
+    });
+  } else {
+    // Short level-out settle onto the landing so pitch returns smoothly to eye level
+    segments.push({
+      fromPos: curPos.clone(),
+      toPos: endVec.clone(),
+      fromYaw: curYaw,
+      toYaw: resolvedFinalYaw,
+      fromPitch: curPitch,
+      toPitch: 0,
+      duration: 280,
+      stepCount: 1,
+      stepBobM: 0.015,
+      turnAround: Boolean(turnAroundAtEnd)
+    });
+  }
+
+  return segments;
+}
+
+/**
+ * Detect when keyboard arrow-key walking approaches the foot or top of the loft stairs
+ * while moving toward the stairs, returning 'up' or 'down' to trigger the stair animation.
+ */
+export function detectKeyboardStairTrigger(args: {
+  position: { x: number; y: number; z: number };
+  forwardDir: { x: number; z: number };
+  forwardInput: number;
+  stair: WorldStairFlight;
+  isOnLoft: boolean;
+}): 'up' | 'down' | null {
+  const { position, forwardDir, forwardInput, stair, isOnLoft } = args;
+  if (forwardInput === 0) return null;
+
+  const fLen = Math.hypot(forwardDir.x, forwardDir.z);
+  if (fLen < 1e-4) return null;
+  const moveSign = forwardInput > 0 ? 1 : -1;
+  const moveX = (forwardDir.x / fLen) * moveSign;
+  const moveZ = (forwardDir.z / fLen) * moveSign;
+
+  const dx = stair.top.x - stair.bottom.x;
+  const dz = stair.top.z - stair.bottom.z;
+  const run = Math.hypot(dx, dz);
+  if (run < 0.4) return null;
+  const climbX = dx / run;
+  const climbZ = dz / run;
+  // Perpendicular unit vector across stair width
+  const sideX = -climbZ;
+  const sideZ = climbX;
+  const lateralLimit = stair.width * 0.75 + 0.35;
+
+  if (!isOnLoft) {
+    const relX = position.x - stair.bottom.x;
+    const relZ = position.z - stair.bottom.z;
+    const along = relX * climbX + relZ * climbZ;
+    const lateral = Math.abs(relX * sideX + relZ * sideZ);
+    const dot = moveX * climbX + moveZ * climbZ;
+    if (along >= -0.85 && along <= 0.85 && lateral <= lateralLimit && dot > 0.35) {
+      return 'up';
+    }
+    return null;
+  }
+
+  const relX = position.x - stair.top.x;
+  const relZ = position.z - stair.top.z;
+  const alongDown = relX * -climbX + relZ * -climbZ;
+  const lateral = Math.abs(relX * sideX + relZ * sideZ);
+  const dotDown = moveX * -climbX + moveZ * -climbZ;
+  if (alongDown >= -0.85 && alongDown <= 0.85 && lateral <= lateralLimit && dotDown > 0.35) {
+    return 'down';
+  }
+  return null;
+}

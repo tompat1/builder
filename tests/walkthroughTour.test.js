@@ -7,9 +7,11 @@ import {
   FIRST_PERSON_PIVOT_M,
   HUMAN_EYE_HEIGHT_M,
   applyWalkthroughCameraModifiers,
+  buildStairClimbPath,
   buildWalkthroughStages,
   clampWalkthroughSettings,
   computeFirstPersonWalkPose,
+  detectKeyboardStairTrigger,
   easeInOutCubic,
   effectiveWalkthroughFov,
   stepFirstPersonKeyboardMove
@@ -412,4 +414,78 @@ test('computeFirstPersonWalkPose turns around to face the room when clicking clo
   });
   assert.equal(midRoom.turnAround, false);
   assert.ok(midRoom.target.z < midRoom.position.z, 'Keeps facing travel direction (-Z) in open floor');
+});
+
+test('buildStairClimbPath animates walking up and down the stairs and detectKeyboardStairTrigger fires on arrow-key entry', () => {
+  const stair = {
+    bottom: { x: -2.4, y: 0.314, z: 1.0 },
+    top: { x: -2.4, y: 2.95, z: -1.1 },
+    width: 0.8
+  };
+
+  // Climbing from ground floor across the room up to the loft produces approach + climb + landing segments
+  const upPath = buildStairClimbPath({
+    fromPos: { x: 0.5, y: 1.83, z: 1.8 },
+    fromLookDir: { x: -1, y: 0, z: 0 },
+    toPos: { x: -0.5, y: 4.25, z: -2.0 },
+    stair,
+    direction: 'up',
+    groundEyeY: 1.83,
+    loftEyeY: 4.25
+  });
+  assert.equal(upPath.length, 3, 'Generates approach, stair-climb, and loft landing segments');
+  assert.ok(upPath[1].stepCount >= 8, 'Climb segment uses multi-tread step cadence');
+  assert.ok(upPath[1].fromPos.y < upPath[1].toPos.y, 'Climb segment ascends from ground eye height to loft eye height');
+  assert.equal(upPath[2].toPos.y, 4.25, 'Ends at loft eye height');
+
+  // Descending from loft to ground floor lowers elevation smoothly back to groundEyeY
+  const downPath = buildStairClimbPath({
+    fromPos: { x: -2.4, y: 4.25, z: -1.55 },
+    fromLookDir: { x: 0, y: 0, z: 1 },
+    toPos: { x: -2.4, y: 1.83, z: 1.5 },
+    stair,
+    direction: 'down',
+    groundEyeY: 1.83,
+    loftEyeY: 4.25
+  });
+  assert.ok(downPath.length >= 2, 'Generates descent and ground-floor settle segments');
+  const climbSeg = downPath.find((s) => s.fromPos.y > s.toPos.y);
+  assert.ok(climbSeg, 'Includes a descending stair segment');
+  assert.equal(downPath[downPath.length - 1].toPos.y, 1.83, 'Ends at ground eye height');
+
+  // ArrowUp near the stair foot facing up the stairs (-Z) triggers 'up'
+  assert.equal(
+    detectKeyboardStairTrigger({
+      position: { x: -2.4, y: 1.83, z: 1.35 },
+      forwardDir: { x: 0, z: -1 },
+      forwardInput: 1,
+      stair,
+      isOnLoft: false
+    }),
+    'up'
+  );
+
+  // Facing away from the stairs at the foot does not trigger
+  assert.equal(
+    detectKeyboardStairTrigger({
+      position: { x: -2.4, y: 1.83, z: 1.35 },
+      forwardDir: { x: 0, z: 1 },
+      forwardInput: 1,
+      stair,
+      isOnLoft: false
+    }),
+    null
+  );
+
+  // ArrowUp on the loft near the stair top facing down the stairs (+Z) triggers 'down'
+  assert.equal(
+    detectKeyboardStairTrigger({
+      position: { x: -2.4, y: 4.25, z: -1.4 },
+      forwardDir: { x: 0, z: 1 },
+      forwardInput: 1,
+      stair,
+      isOnLoft: true
+    }),
+    'down'
+  );
 });

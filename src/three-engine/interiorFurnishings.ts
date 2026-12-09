@@ -383,7 +383,7 @@ export function underStairStorageModel(
 ) {
   const model = new FurnitureModel();
   const safeRun = Math.max(1.0, runM);
-  const safeDepth = Math.max(0.45, depthM - 0.04);
+  const safeDepth = Math.max(0.32, depthM - 0.04);
   const sign = climbSign >= 0 ? 1 : -1;
   const plinthH = 0.07;
 

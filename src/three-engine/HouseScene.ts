@@ -158,17 +158,21 @@ import {
   DEFAULT_WALKTHROUGH_SETTINGS,
   FIRST_PERSON_PIVOT_M,
   applyWalkthroughCameraModifiers,
+  buildStairClimbPath,
   buildWalkthroughStages,
   clampWalkthroughSettings,
   computeFirstPersonWalkPose,
+  detectKeyboardStairTrigger,
   effectiveWalkthroughFov,
   stepFirstPersonKeyboardMove,
+  type WalkFlightSegment,
   type WalkZone,
   type WalkthroughRoomInfo,
   type WalkthroughSaunaInfo,
   type WalkthroughSettings,
   type WalkthroughStage,
-  type WalkthroughState
+  type WalkthroughState,
+  type WorldStairFlight
 } from './walkthroughTour';
 import {
   applyCladdingRepeat,
@@ -609,17 +613,12 @@ export class HouseScene {
     corridorZone: WalkZone;
   }>();
   private walkFlight: {
-    fromPos: THREE.Vector3;
-    toPos: THREE.Vector3;
-    fromYaw: number;
-    toYaw: number;
-    fromPitch: number;
-    toPitch: number;
-    turnAround: boolean;
+    segments: WalkFlightSegment[];
+    index: number;
     started: number;
-    duration: number;
-    stepCount: number;
+    isStairClimb: boolean;
   } | null = null;
+  private lastStairClimbEndNow = 0;
   private walkthrough: {
     active: boolean;
     paused: boolean;
@@ -10654,7 +10653,6 @@ export class HouseScene {
         roomDoorClearances.push({ minX: rx + rw / 2 - 0.1, maxX: rx + rw / 2 + proj, minZ: rz - halfDoor, maxZ: rz + halfDoor });
       }
     }
-    const stairTailBlockers = [...groundRoomBoxes, ...roomDoorClearances];
     for (const fl of stairFlights) {
       const run = Math.abs(fl.xTop - fl.xBottom);
       const rise = fl.yTop - fl.yBottom;
@@ -10682,13 +10680,21 @@ export class HouseScene {
         };
 
         const localFloor = toStairLocal(floorBounds);
+        // Identify which Z edge of the staircase sits against the outer wall
+        const distToMinZ = Math.abs(fl.z - localFloor.minZ);
+        const distToMaxZ = Math.abs(localFloor.maxZ - fl.z);
+        const wallSideSign = distToMinZ <= distToMaxZ ? -1 : 1;
+        const wallEdgeZ = fl.z + wallSideSign * (fl.width / 2);
+
         const stairZMin = fl.z - fl.width * 0.44;
         const stairZMax = fl.z + fl.width * 0.44;
+
+        // 1. Measure distance from stair top flush to the solid adjacent room/bathroom wall
         let maxExtension = climbSign >= 0
           ? Math.max(0, localFloor.maxX - fl.xTop - 0.02)
           : Math.max(0, fl.xTop - localFloor.minX - 0.02);
         let hitRoomWall = false;
-        for (const rb of stairTailBlockers) {
+        for (const rb of groundRoomBoxes) {
           const lrb = toStairLocal(rb);
           if (lrb.maxZ <= stairZMin || lrb.minZ >= stairZMax) continue;
           const dist = climbSign >= 0
@@ -10699,23 +10705,55 @@ export class HouseScene {
             hitRoomWall = true;
           }
         }
+
+        // 2. If a room doorway (e.g. bathroom door frame) falls along the extension span,
+        // decrease cupboard depth tucked against the outer wall so the cupboard fronts align
+        // cleanly with the door frame while the last tall cupboard still reaches flush to the wall.
+        let cupboardDepth = fl.width;
+        let cupboardCenterZ = fl.z;
+        const extMinX = climbSign >= 0 ? fl.xTop - 0.05 : fl.xTop - maxExtension - 0.05;
+        const extMaxX = climbSign >= 0 ? fl.xTop + maxExtension + 0.05 : fl.xTop + 0.05;
+        for (const dc of roomDoorClearances) {
+          const ldc = toStairLocal(dc);
+          if (ldc.maxX <= extMinX || ldc.minX >= extMaxX) continue;
+          if (ldc.maxZ <= stairZMin || ldc.minZ >= stairZMax) continue;
+          const availDepth = wallSideSign < 0
+            ? (ldc.minZ - 0.02) - wallEdgeZ
+            : wallEdgeZ - (ldc.maxZ + 0.02);
+          if (availDepth >= 0.34) {
+            if (availDepth < cupboardDepth) {
+              cupboardDepth = availDepth;
+              cupboardCenterZ = wallEdgeZ - wallSideSign * (cupboardDepth / 2);
+            }
+          } else {
+            // Doorway is flush against the outer wall itself: keep extension clear of the doorway
+            const dist = climbSign >= 0
+              ? ldc.minX - fl.xTop - 0.02
+              : fl.xTop - ldc.maxX - 0.02;
+            if (dist < maxExtension && dist > -0.6) {
+              maxExtension = Math.max(0, dist);
+              hitRoomWall = true;
+            }
+          }
+        }
+
         // Extend all the way flush to an adjacent room/bathroom wall (up to 2.2 m),
         // or neatly fill up to 1.2 m under the loft landing if open to the outer wall
         const tailExt = hitRoomWall
           ? Math.min(2.2, maxExtension)
           : Math.min(1.2, maxExtension);
         const ceilingUnderLoft = Math.max(1.6, fl.yTop - LOFT_JOIST - INTERIOR_FLOOR_TOP);
-        const storage = underStairStorageModel(run, rise, fl.width, climbSign, tailExt, ceilingUnderLoft);
+        const storage = underStairStorageModel(run, rise, cupboardDepth, climbSign, tailExt, ceilingUnderLoft);
         const midX = (fl.xBottom + fl.xTop) / 2;
         applyOverrideOrDefault(
           storage,
           'under_stair_storage',
-          midX * cosR + fl.z * sinR,
+          midX * cosR + cupboardCenterZ * sinR,
           INTERIOR_FLOOR_TOP,
-          -midX * sinR + fl.z * cosR,
+          -midX * sinR + cupboardCenterZ * cosR,
           fl.rotY,
           run + tailExt,
-          fl.width
+          cupboardDepth
         );
         obstacles.push(boxBounds(localBox(storage), 0.06));
       }
@@ -12540,6 +12578,31 @@ export class HouseScene {
 
       if (this.currentConfig.hasLoft && isInsideLoftGroup(hit.object)) {
         const loftWalkY = loftJoistTop(this.wallTopM()) + LOFT_FLOORBOARD;
+        const currentlyOnLoft = this.camera.position.y >= loftWalkY + 0.35;
+        let isStairHit = false;
+        let curObj: THREE.Object3D | null = hit.object;
+        while (curObj && curObj !== this.loftGroup) {
+          if (curObj.userData?.type === 'staircase') {
+            isStairHit = true;
+            break;
+          }
+          curObj = curObj.parent;
+        }
+        // Clicking the stairs while standing on the loft descends back to the ground floor
+        if (isStairHit && currentlyOnLoft) {
+          const stair = this.getWorldStairFlight();
+          if (stair) {
+            const dx = stair.top.x - stair.bottom.x;
+            const dz = stair.top.z - stair.bottom.z;
+            const run = Math.hypot(dx, dz) || 1;
+            return {
+              x: stair.bottom.x - (dx / run) * 0.45,
+              y: INTERIOR_FLOOR_TOP,
+              z: stair.bottom.z - (dz / run) * 0.45,
+              markerY: Math.max(hit.point.y, INTERIOR_FLOOR_TOP)
+            };
+          }
+        }
         const bounds = this.loftLimits();
         let targetX = hit.point.x;
         let targetZ = hit.point.z;
@@ -12710,53 +12773,181 @@ export class HouseScene {
     const travelDist = this.camera.position.distanceTo(pose.position);
     const horizontalDist = Math.hypot(pose.position.x - this.camera.position.x, pose.position.z - this.camera.position.z);
     const turnAround = Boolean(pose.turnAround);
+    const fromDir = this.controls.target.clone().sub(this.camera.position);
+    const toDir = pose.target.clone().sub(pose.position);
+
+    // When moving between ground floor and loft (or vice versa), animate climbing/descending the stairs
+    const currentlyOnLoft = !point.inSauna && loftWalkY != null && this.camera.position.y >= loftWalkY + 0.35;
+    if (!point.inSauna && loftWalkY != null && isLoftTarget !== currentlyOnLoft) {
+      const startedClimb = this.startStairClimbAnimation(isLoftTarget ? 'up' : 'down', {
+        pos: pose.position,
+        lookDir: toDir,
+        turnAround
+      });
+      if (startedClimb) return;
+    }
+
     const duration = Math.min(1400, Math.max(420, travelDist * 270) + (turnAround ? 340 : 0));
     const stepCount = Math.abs(pose.position.y - this.camera.position.y) > 0.6
       ? 0
       : Math.max(2, Math.round(horizontalDist / 0.65));
-    const fromDir = this.controls.target.clone().sub(this.camera.position);
-    const toDir = pose.target.clone().sub(pose.position);
     const fromYaw = Math.atan2(fromDir.x, fromDir.z);
     const toYaw = Math.atan2(toDir.x, toDir.z);
     const fromPitch = Math.atan2(fromDir.y, Math.hypot(fromDir.x, fromDir.z) || 1);
     const toPitch = Math.atan2(toDir.y, Math.hypot(toDir.x, toDir.z) || 1);
     this.walkFlight = {
-      fromPos: this.camera.position.clone(),
-      toPos: pose.position,
-      fromYaw,
-      toYaw,
-      fromPitch,
-      toPitch,
-      turnAround,
+      segments: [
+        {
+          fromPos: this.camera.position.clone(),
+          toPos: pose.position,
+          fromYaw,
+          toYaw,
+          fromPitch,
+          toPitch,
+          duration,
+          stepCount,
+          stepBobM: 0.028,
+          turnAround
+        }
+      ],
+      index: 0,
       started: performance.now(),
-      duration,
-      stepCount
+      isStairClimb: false
     };
     this.requestRender();
+  }
+
+  private getWorldStairFlight(): WorldStairFlight | null {
+    let found: WorldStairFlight | null = null;
+    this.loftGroup.traverse((child) => {
+      if (found) return;
+      if (child.userData?.type !== 'staircase' || !child.userData.flight) return;
+      const fl = child.userData.flight as {
+        xBottom: number;
+        xTop: number;
+        yBottom: number;
+        yTop: number;
+        z: number;
+        width: number;
+      };
+      child.updateMatrixWorld(true);
+      const bottom = new THREE.Vector3(fl.xBottom, fl.yBottom, fl.z).applyMatrix4(child.matrixWorld);
+      const top = new THREE.Vector3(fl.xTop, fl.yTop, fl.z).applyMatrix4(child.matrixWorld);
+      found = {
+        bottom: { x: bottom.x, y: bottom.y, z: bottom.z },
+        top: { x: top.x, y: top.y, z: top.z },
+        width: fl.width
+      };
+    });
+    return found;
+  }
+
+  private startStairClimbAnimation(
+    direction: 'up' | 'down',
+    dest?: { pos: THREE.Vector3; lookDir?: THREE.Vector3; turnAround?: boolean }
+  ): boolean {
+    const wt = this.walkthrough;
+    if (!wt || !wt.active || !this.currentConfig.hasLoft) return false;
+    const stair = this.getWorldStairFlight();
+    if (!stair) return false;
+
+    const shell = this.timberShell();
+    const wallTop = this.wallTopM();
+    const loftWalkY = loftJoistTop(wallTop) + LOFT_FLOORBOARD;
+    const dx = stair.top.x - stair.bottom.x;
+    const dz = stair.top.z - stair.bottom.z;
+    const run = Math.hypot(dx, dz) || 1;
+    const climbX = dx / run;
+    const climbZ = dz / run;
+
+    // Keep the loft landing point safely inside the loft deck bounds
+    let landingX = stair.top.x + climbX * 0.48;
+    let landingZ = stair.top.z + climbZ * 0.48;
+    const bounds = this.loftLimits();
+    if (bounds) {
+      const minX = shell.x + bounds.minX + 0.35;
+      const maxX = shell.x + bounds.maxX - 0.35;
+      const minZ = shell.z + bounds.minZ + 0.35;
+      const maxZ = shell.z + bounds.maxZ - 0.35;
+      if (minX <= maxX) landingX = Math.min(maxX, Math.max(minX, landingX));
+      if (minZ <= maxZ) landingZ = Math.min(maxZ, Math.max(minZ, landingZ));
+    }
+
+    const groundEyeY = Math.min(
+      Math.max(INTERIOR_FLOOR_TOP + 0.7, INTERIOR_FLOOR_TOP + 1.52 + this.walkthroughSettings.eyeLevelOffset),
+      Math.max(INTERIOR_FLOOR_TOP + 1.15, loftWalkY - 0.45)
+    );
+    const ceilingAtLanding = this.roofFallsAlongWidth()
+      ? this.widthFallPlateY(landingX - shell.x) - 0.16
+      : loftCeilingY(this.roofSlope(), shell.depthM, wallTop, landingZ - shell.z);
+    const loftEyeY = Math.min(
+      Math.max(loftWalkY + 0.7, loftWalkY + 1.32 + this.walkthroughSettings.eyeLevelOffset),
+      Math.max(loftWalkY + 0.7, ceilingAtLanding - 0.25)
+    );
+
+    const defaultDest = direction === 'up'
+      ? new THREE.Vector3(landingX, loftEyeY, landingZ)
+      : new THREE.Vector3(stair.bottom.x - climbX * 0.55, groundEyeY, stair.bottom.z - climbZ * 0.55);
+    const fromLookDir = this.controls.target.clone().sub(this.camera.position);
+    const segments = buildStairClimbPath({
+      fromPos: this.camera.position,
+      fromLookDir,
+      toPos: dest ? dest.pos : defaultDest,
+      finalLookDir: dest?.lookDir,
+      stair,
+      direction,
+      groundEyeY,
+      loftEyeY,
+      landingPoint: { x: landingX, z: landingZ },
+      turnAroundAtEnd: dest?.turnAround
+    });
+    if (segments.length === 0) return false;
+
+    this.controls.minDistance = 0.05;
+    this.controls.maxDistance = 0.15;
+    this.controls.minPolarAngle = 0.55;
+    this.controls.maxPolarAngle = Math.PI - 0.35;
+    this.controls.enablePan = false;
+    this.controls.enableZoom = false;
+
+    this.walkFlight = {
+      segments,
+      index: 0,
+      started: performance.now(),
+      isStairClimb: true
+    };
+    this.requestRender();
+    return true;
   }
 
   private stepWalkFlight() {
     const flight = this.walkFlight;
     if (!flight) return;
-    const raw = (performance.now() - flight.started) / Math.max(1, flight.duration);
+    const seg = flight.segments[flight.index];
+    if (!seg) {
+      this.walkFlight = null;
+      this.enableFirstPersonLook();
+      return;
+    }
+    const raw = (performance.now() - flight.started) / Math.max(1, seg.duration);
     const t = easeInOutCubic(raw);
-    this.camera.position.lerpVectors(flight.fromPos, flight.toPos, t);
-    if (flight.stepCount > 0 && raw < 1) {
-      // Gentle 2.8 cm footstep cadence grounded on the floor, fading cleanly to 0 at start & stop
-      const bob = Math.sin(t * Math.PI * flight.stepCount) * 0.028 * Math.sin(t * Math.PI);
+    this.camera.position.lerpVectors(seg.fromPos, seg.toPos, t);
+    if (seg.stepCount > 0 && raw < 1) {
+      // Footstep / stair-tread cadence grounded on the floor or stairs, fading cleanly to 0 at start & stop
+      const bob = Math.sin(t * Math.PI * seg.stepCount) * seg.stepBobM * Math.sin(t * Math.PI);
       this.camera.position.y += bob;
     }
     // Smooth angular yaw/pitch interpolation so turning around near a wall pivots cleanly
     // without ever passing controls.target through camera.position.
-    const rotT = flight.turnAround
+    const rotT = seg.turnAround
       ? easeInOutCubic(Math.max(0, (raw - 0.25) / 0.75))
       : t;
     const deltaYaw = Math.atan2(
-      Math.sin(flight.toYaw - flight.fromYaw),
-      Math.cos(flight.toYaw - flight.fromYaw)
+      Math.sin(seg.toYaw - seg.fromYaw),
+      Math.cos(seg.toYaw - seg.fromYaw)
     );
-    const yaw = flight.fromYaw + deltaYaw * rotT;
-    const pitch = flight.fromPitch + (flight.toPitch - flight.fromPitch) * rotT;
+    const yaw = seg.fromYaw + deltaYaw * rotT;
+    const pitch = seg.fromPitch + (seg.toPitch - seg.fromPitch) * rotT;
     const cosP = Math.cos(pitch);
     this.controls.target.set(
       this.camera.position.x + Math.sin(yaw) * cosP * FIRST_PERSON_PIVOT_M,
@@ -12769,8 +12960,17 @@ export class HouseScene {
       this.walkthrough.baseTarget.copy(this.controls.target);
     }
     if (raw >= 1) {
-      this.walkFlight = null;
-      this.enableFirstPersonLook();
+      if (flight.index + 1 < flight.segments.length) {
+        flight.index += 1;
+        flight.started = performance.now();
+      } else {
+        const wasClimb = flight.isStairClimb;
+        this.walkFlight = null;
+        if (wasClimb) {
+          this.lastStairClimbEndNow = performance.now();
+        }
+        this.enableFirstPersonLook();
+      }
     }
   }
 
@@ -12840,7 +13040,7 @@ export class HouseScene {
       this.enableFirstPersonLook();
       this.emitWalkthroughState();
     }
-    if (this.walkFlight) {
+    if (this.walkFlight && !this.walkFlight.isStairClimb) {
       this.walkFlight = null;
       this.enableFirstPersonLook();
     }
@@ -12901,6 +13101,7 @@ export class HouseScene {
   private stepWalkthroughKeyboard() {
     const wt = this.walkthrough;
     if (!wt || !wt.active || !wt.enteredInterior || this.navKeys.size === 0) return;
+    if (this.walkFlight?.isStairClimb) return;
 
     const now = performance.now();
     const dtSec = this.lastNavStepNow > 0 ? Math.min(0.05, Math.max(0, (now - this.lastNavStepNow) / 1000)) : 1 / 60;
@@ -12909,6 +13110,30 @@ export class HouseScene {
     const forwardInput = (this.navKeys.has('ArrowUp') ? 1 : 0) - (this.navKeys.has('ArrowDown') ? 1 : 0);
     const turnInput = (this.navKeys.has('ArrowLeft') ? 1 : 0) - (this.navKeys.has('ArrowRight') ? 1 : 0);
     if (forwardInput === 0 && turnInput === 0) return;
+
+    // Trigger smooth stair-climbing animation when walking onto the stairs with arrow keys
+    if (
+      forwardInput !== 0
+      && this.currentConfig.hasLoft
+      && now - this.lastStairClimbEndNow > 650
+    ) {
+      const stair = this.getWorldStairFlight();
+      if (stair) {
+        const loftWalkY = loftJoistTop(this.wallTopM()) + LOFT_FLOORBOARD;
+        const isOnLoft = this.camera.position.y >= loftWalkY + 0.35;
+        const lookDir = this.controls.target.clone().sub(this.camera.position);
+        const trigger = detectKeyboardStairTrigger({
+          position: this.camera.position,
+          forwardDir: { x: lookDir.x, z: lookDir.z },
+          forwardInput,
+          stair,
+          isOnLoft
+        });
+        if (trigger && this.startStairClimbAnimation(trigger)) {
+          return;
+        }
+      }
+    }
 
     const shell = this.timberShell();
     const wallMarginM = Math.max(0.24, this.exteriorWallThickM() + 0.1);
