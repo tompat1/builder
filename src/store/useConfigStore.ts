@@ -159,6 +159,7 @@ import {
   GARDEN_GROUND_SURFACES,
   GARDEN_ITEM_TYPES,
   clampHouseInPlot,
+  nextAlignedGardenPlacement,
   type GardenGroundSurface,
   type GardenItem,
   type GardenItemType,
@@ -1580,39 +1581,53 @@ export const useConfigStore = defineStore('config', () => {
     const halfW = (dimensions.value?.width ?? 6000) / 2000;
     const halfD = (dimensions.value?.depth ?? 5000) / 2000;
     const idx = gardenItems.value.length;
+    const defaultLengthM = type === 'scandi_fence' ? 2.4 : type === 'hedge' ? 2.2 : undefined;
+
+    // Auto-align end-to-end with an existing fence/hedge/trellis/planter when one is already placed
+    const plotBounds = clampHouseInPlot(gardenPlot.value, halfW * 2, halfD * 2);
+    const aligned = nextAlignedGardenPlacement({
+      type,
+      lengthM: defaultLengthM,
+      existing: gardenItems.value,
+      selectedId: selectedGardenItemId.value,
+      plotBounds
+    });
 
     // Pick a clean default spot: planters near front terrace/deck, trees & hedges fanned around the yard
-    let x = 0;
-    let z = halfD + 1.6;
-    if (entry?.prefersTerrace) {
-      const frontTerrace = terraces.value.find((t) => t.side === 'front');
-      const offset = ((idx % 5) - 2) * 0.95;
-      x = Math.round(offset * 100) / 100;
-      z = frontTerrace
-        ? Math.round((halfD + Math.min(Math.max(0.4, frontTerrace.depth - 0.4), 1.0)) * 100) / 100
-        : Math.round((halfD + 0.95) * 100) / 100;
-    } else if (type === 'hedge' || type === 'scandi_fence') {
-      const side = idx % 2 === 0 ? -1 : 1;
-      x = Math.round(side * (halfW + 1.85) * 100) / 100;
-      z = Math.round((((Math.floor(idx / 2) % 3) - 1) * 2.4) * 100) / 100;
-    } else if (type === 'vine_trellis') {
-      const side = idx % 2 === 0 ? 1 : -1;
-      x = Math.round(side * (halfW + 2.2) * 100) / 100;
-      z = Math.round((halfD * 0.4) * 100) / 100;
-    } else {
-      const spots: [number, number][] = [
-        [-(halfW + 1.85), halfD + 1.4],
-        [halfW + 1.85, halfD + 1.4],
-        [-(halfW + 2.1), -0.4],
-        [halfW + 2.1, -0.4],
-        [-(halfW + 1.6), -(halfD + 1.6)],
-        [halfW + 1.6, -(halfD + 1.6)],
-        [0, halfD + 2.8]
-      ];
-      const [sx, sz] = spots[idx % spots.length];
-      const ring = Math.floor(idx / spots.length);
-      x = Math.round((sx + ring * 0.85) * 100) / 100;
-      z = Math.round((sz + ring * 0.7) * 100) / 100;
+    let x = aligned ? aligned.x : 0;
+    let z = aligned ? aligned.z : halfD + 1.6;
+    const yaw = aligned ? aligned.yaw : (type === 'hedge' || type === 'scandi_fence' ? Math.PI / 2 : 0);
+    if (!aligned) {
+      if (entry?.prefersTerrace) {
+        const frontTerrace = terraces.value.find((t) => t.side === 'front');
+        const offset = ((idx % 5) - 2) * 0.95;
+        x = Math.round(offset * 100) / 100;
+        z = frontTerrace
+          ? Math.round((halfD + Math.min(Math.max(0.4, frontTerrace.depth - 0.4), 1.0)) * 100) / 100
+          : Math.round((halfD + 0.95) * 100) / 100;
+      } else if (type === 'hedge' || type === 'scandi_fence') {
+        const side = idx % 2 === 0 ? -1 : 1;
+        x = Math.round(side * (halfW + 1.85) * 100) / 100;
+        z = Math.round((((Math.floor(idx / 2) % 3) - 1) * 2.4) * 100) / 100;
+      } else if (type === 'vine_trellis') {
+        const side = idx % 2 === 0 ? 1 : -1;
+        x = Math.round(side * (halfW + 2.2) * 100) / 100;
+        z = Math.round((halfD * 0.4) * 100) / 100;
+      } else {
+        const spots: [number, number][] = [
+          [-(halfW + 1.85), halfD + 1.4],
+          [halfW + 1.85, halfD + 1.4],
+          [-(halfW + 2.1), -0.4],
+          [halfW + 2.1, -0.4],
+          [-(halfW + 1.6), -(halfD + 1.6)],
+          [halfW + 1.6, -(halfD + 1.6)],
+          [0, halfD + 2.8]
+        ];
+        const [sx, sz] = spots[idx % spots.length];
+        const ring = Math.floor(idx / spots.length);
+        x = Math.round((sx + ring * 0.85) * 100) / 100;
+        z = Math.round((sz + ring * 0.7) * 100) / 100;
+      }
     }
 
     const id = `garden_${type}_${Date.now().toString(36)}_${idx}`;
@@ -1621,9 +1636,8 @@ export const useConfigStore = defineStore('config', () => {
       type,
       x,
       z,
-      yaw: type === 'hedge' || type === 'scandi_fence' ? Math.PI / 2 : 0,
-      ...(type === 'hedge' ? { lengthM: 2.2 } : {}),
-      ...(type === 'scandi_fence' ? { lengthM: 2.4 } : {})
+      yaw,
+      ...(defaultLengthM !== undefined ? { lengthM: defaultLengthM } : {})
     };
     gardenItems.value = [...gardenItems.value, item];
     selectedGardenItemId.value = id;

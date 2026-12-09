@@ -158,6 +158,7 @@ import {
   buildGardenItemModel,
   buildGardenPlotGroup,
   clampHouseInPlot,
+  snapGardenItemPosition,
   type GardenGroundSurface,
   type GardenItem,
   type GardenPlotConfig
@@ -1704,10 +1705,23 @@ export class HouseScene {
         const rawZ = Math.round((drag.startZ + dz) * 20) / 20;
         const shell = this.timberShell();
         const plotBounds = clampHouseInPlot(this.currentConfig.gardenPlot, shell.widthM, shell.depthM);
-        const clampedX = Math.max(plotBounds.minLocalX + 0.35, Math.min(plotBounds.maxLocalX - 0.35, rawX));
-        const clampedZ = Math.max(plotBounds.minLocalZ + 0.35, Math.min(plotBounds.maxLocalZ - 0.35, rawZ));
+        const allItems = this.currentConfig.gardenItems ?? [];
+        const movingMeta = allItems.find((it) => it.id === drag.id);
+        const snapped = movingMeta
+          ? snapGardenItemPosition({
+              moving: { ...movingMeta, yaw: drag.group.rotation.y },
+              rawX,
+              rawZ,
+              others: allItems
+            })
+          : { x: rawX, z: rawZ, yaw: drag.group.rotation.y, snapped: false };
+        const clampedX = Math.max(plotBounds.minLocalX + 0.35, Math.min(plotBounds.maxLocalX - 0.35, snapped.x));
+        const clampedZ = Math.max(plotBounds.minLocalZ + 0.35, Math.min(plotBounds.maxLocalZ - 0.35, snapped.z));
         const snapY = this.gardenSurfaceY(clampedX, clampedZ);
         drag.group.position.set(clampedX, snapY, clampedZ);
+        if (snapped.snapped) {
+          drag.group.rotation.y = snapped.yaw;
+        }
         if (Math.abs(clampedX - drag.startX) > 0.01 || Math.abs(clampedZ - drag.startZ) > 0.01) {
           drag.hasMoved = true;
         }

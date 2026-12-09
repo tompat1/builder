@@ -7,7 +7,9 @@ import {
   buildGardenItemModel,
   buildGardenPlotGroup,
   clampHouseInPlot,
-  gardenGrowthMetrics
+  gardenGrowthMetrics,
+  nextAlignedGardenPlacement,
+  snapGardenItemPosition
 } from '../src/three-engine/gardenElements.ts';
 
 test('gardenGrowthMetrics scales smoothly from Year 1 to Year 5 and clamps out-of-range years', () => {
@@ -95,4 +97,57 @@ test('clampHouseInPlot keeps house inside garden boundaries and buildGardenPlotG
   assert.ok(ground && border, 'Plot builds both ground surface and property-line border');
   assert.equal(ground.position.x, 3, 'Shifts plot +3 m when house is placed -3 m toward left of garden');
   assert.equal(ground.position.z, 2, 'Shifts plot +2 m when house is placed -2 m toward back of garden');
+});
+
+test('nextAlignedGardenPlacement extends fences end-to-end and snapGardenItemPosition snaps straight, 90° corners, and axes', () => {
+  const plotBounds = clampHouseInPlot({ widthM: 16, depthM: 14, houseX: 0, houseZ: 0 }, 6, 6);
+  const fence1 = { id: 'f1', type: 'scandi_fence', x: -4.5, z: 0, yaw: Math.PI / 2, lengthM: 2.4 };
+
+  // Adding a second fence auto-aligns end-to-end along -Z with the exact same yaw
+  const next = nextAlignedGardenPlacement({
+    type: 'scandi_fence',
+    lengthM: 2.4,
+    existing: [fence1],
+    selectedId: 'f1',
+    plotBounds
+  });
+  assert.ok(next, 'Auto-aligns next fence onto existing fence');
+  assert.equal(next.x, -4.5);
+  assert.equal(next.z, -2.4);
+  assert.equal(next.yaw, Math.PI / 2);
+
+  // Dragging a parallel fence close to fence1's end snaps flush end-to-end
+  const snapStraight = snapGardenItemPosition({
+    moving: { id: 'f2', type: 'scandi_fence', yaw: Math.PI / 2 + 0.08, lengthM: 2.4 },
+    rawX: -4.3,
+    rawZ: 2.6,
+    others: [fence1]
+  });
+  assert.equal(snapStraight.snapped, true);
+  assert.equal(snapStraight.x, -4.5);
+  assert.equal(snapStraight.z, 2.4);
+  assert.equal(snapStraight.yaw, Math.PI / 2);
+
+  // Dragging a perpendicular fence near fence1's corner snaps cleanly into a 90° corner joint
+  const snapCorner = snapGardenItemPosition({
+    moving: { id: 'f3', type: 'scandi_fence', yaw: 0.05, lengthM: 2.4 },
+    rawX: -3.2,
+    rawZ: -1.1,
+    others: [fence1]
+  });
+  assert.equal(snapCorner.snapped, true);
+  assert.equal(snapCorner.x, -3.3);
+  assert.equal(snapCorner.z, -1.2);
+
+  // Dragging a birch tree near another birch tree's X axis aligns X cleanly
+  const tree1 = { id: 'b1', type: 'birch', x: 3.5, z: -2.0, yaw: 0 };
+  const snapAxis = snapGardenItemPosition({
+    moving: { id: 'b2', type: 'birch', yaw: 0 },
+    rawX: 3.65,
+    rawZ: 2.0,
+    others: [tree1]
+  });
+  assert.equal(snapAxis.snapped, true);
+  assert.equal(snapAxis.x, 3.5);
+  assert.equal(snapAxis.z, 2.0);
 });

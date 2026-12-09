@@ -640,6 +640,194 @@ export function buildGardenItemModel(item: GardenItem, growthYears: number): THR
   return group;
 }
 
+/** Nominal linear span along local X axis for end-to-end snapping. */
+export function gardenItemSpanM(item: Pick<GardenItem, 'type' | 'lengthM'>): number {
+  if (item.type === 'scandi_fence') return Math.min(6, Math.max(1, item.lengthM ?? 2.4));
+  if (item.type === 'hedge') return Math.min(6, Math.max(0.8, item.lengthM ?? 2.2));
+  if (item.type === 'vine_trellis') return 2.4;
+  if (item.type === 'planter_box') return 1.35;
+  return 0;
+}
+
+/**
+ * Compute an auto-aligned placement for a newly added garden item when similar
+ * items are already placed (e.g. extending a fence or hedge seamlessly end-to-end).
+ * Returns null if no existing anchor applies so default yard/terrace placement is used.
+ */
+export function nextAlignedGardenPlacement(args: {
+  type: GardenItemType;
+  lengthM?: number;
+  existing: readonly GardenItem[];
+  selectedId?: string | null;
+  plotBounds: ClampedHouseInPlot;
+}): { x: number; z: number; yaw: number } | null {
+  const { type, lengthM, existing, selectedId, plotBounds } = args;
+  const newSpan = gardenItemSpanM({ type, lengthM });
+  if (newSpan <= 0 || existing.length === 0) return null;
+
+  // Prefer the selected item if it matches (or is another linear fence/hedge), else most recent matching item
+  const isLinearBarrier = (t: GardenItemType) => t === 'scandi_fence' || t === 'hedge';
+  const anchor =
+    existing.find((it) => it.id === selectedId && (it.type === type || (isLinearBarrier(type) && isLinearBarrier(it.type))))
+    ?? [...existing].reverse().find((it) => it.type === type)
+    ?? (isLinearBarrier(type) ? [...existing].reverse().find((it) => isLinearBarrier(it.type)) : undefined);
+  if (!anchor) return null;
+
+  const anchorSpan = gardenItemSpanM(anchor);
+  if (anchorSpan <= 0) return null;
+
+  const yaw = anchor.yaw ?? 0;
+  const dirX = Math.cos(yaw);
+  const dirZ = -Math.sin(yaw);
+  const gap = type === 'planter_box' || type === 'vine_trellis' ? 0.25 : 0;
+  const step = anchorSpan / 2 + newSpan / 2 + gap;
+
+  const inPlot = (cx: number, cz: number) =>
+    cx >= plotBounds.minLocalX + 0.35
+    && cx <= plotBounds.maxLocalX - 0.35
+    && cz >= plotBounds.minLocalZ + 0.35
+    && cz <= plotBounds.maxLocalZ - 0.35;
+
+  const occupied = (cx: number, cz: number) =>
+    existing.some((it) => Math.hypot(it.x - cx, it.z - cz) < 0.45);
+
+  // Try continuing straight forward (+1), then opposite end (-1), then turning a 90° corner
+  for (const sign of [1, -1]) {
+    const cx = Math.round((anchor.x + dirX * step * sign) * 100) / 100;
+    const cz = Math.round((anchor.z + dirZ * step * sign) * 100) / 100;
+    if (inPlot(cx, cz) && !occupied(cx, cz)) {
+      return { x: cx, z: cz, yaw };
+    }
+  }
+
+  // Try a clean 90° corner off the forward end
+  for (const turn of [Math.PI / 2, -Math.PI / 2]) {
+    const cornerYaw = yaw + turn;
+    const endX = anchor.x + dirX * (anchorSpan / 2);
+    const endZ = anchor.z + dirZ * (anchorSpan / 2);
+    const cx = Math.round((endX + Math.cos(cornerYaw) * (newSpan / 2)) * 100) / 100;
+    const cz = Math.round((endZ - Math.sin(cornerYaw) * (newSpan / 2)) * 100) / 100;
+    if (inPlot(cx, cz) && !occupied(cx, cz)) {
+      return { x: cx, z: cz, yaw: cornerYaw };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Snap a dragged garden item cleanly to already-placed items:
+ * - Linear items (fences, hedges, trellises, planters) snap end-to-end (straight or 90° corner).
+ * - All items softly align along shared X or Z axes with nearby placed objects.
+ */
+export function snapGardenItemPosition(args: {
+  moving: Pick<GardenItem, 'id' | 'type' | 'yaw' | 'lengthM'>;
+  rawX: number;
+  rawZ: number;
+  others: readonly GardenItem[];
+  endSnapDistM?: number;
+  axisSnapDistM?: number;
+}): { x: number; z: number; yaw: number; snapped: boolean } {
+  const { moving, rawX, rawZ, others } = args;
+  const endSnapDist = args.endSnapDistM ?? 0.55;
+  const axisSnapDist = args.axisSnapDistM ?? 0.28;
+  const curYaw = moving.yaw ?? 0;
+  const mySpan = gardenItemSpanM(moving);
+
+  // 1. End-to-end snapping for linear barriers/structures (fences, hedges, trellises, planter boxes)
+  if (mySpan > 0) {
+    let bestDist = endSnapDist;
+    let bestSnap: { x: number; z: number; yaw: number } | null = null;
+    const myDirX = Math.cos(curYaw);
+    const myDirZ = -Math.sin(curYaw);
+
+    for (const other of others) {
+      if (other.id === moving.id) continue;
+      const otherSpan = gardenItemSpanM(other);
+      if (otherSpan <= 0) continue;
+
+      const oYaw = other.yaw ?? 0;
+      const oDirX = Math.cos(oYaw);
+      const oDirZ = -Math.sin(oYaw);
+
+      // Check whether moving item is roughly parallel or roughly perpendicular to `other`
+      const parallelDot = Math.abs(myDirX * oDirX + myDirZ * oDirZ);
+      const isPerp = parallelDot < 0.35;
+
+      if (!isPerp) {
+        // Straight end-to-end continuation aligning both position and yaw
+        const step = otherSpan / 2 + mySpan / 2;
+        for (const sign of [1, -1]) {
+          const cx = other.x + oDirX * step * sign;
+          const cz = other.z + oDirZ * step * sign;
+          const d = Math.hypot(rawX - cx, rawZ - cz);
+          if (d < bestDist) {
+            bestDist = d;
+            bestSnap = { x: cx, z: cz, yaw: oYaw };
+          }
+        }
+      } else {
+        // Clean 90° corner joint: snap either endpoint of `moving` to either endpoint of `other`
+        const snapYaw = oYaw + (Math.sin(curYaw - oYaw) >= 0 ? Math.PI / 2 : -Math.PI / 2);
+        const sDirX = Math.cos(snapYaw);
+        const sDirZ = -Math.sin(snapYaw);
+        for (const oSign of [1, -1]) {
+          const jx = other.x + oDirX * (otherSpan / 2) * oSign;
+          const jz = other.z + oDirZ * (otherSpan / 2) * oSign;
+          for (const mSign of [1, -1]) {
+            const cx = jx - sDirX * (mySpan / 2) * mSign;
+            const cz = jz - sDirZ * (mySpan / 2) * mSign;
+            const d = Math.hypot(rawX - cx, rawZ - cz);
+            if (d < bestDist) {
+              bestDist = d;
+              bestSnap = { x: cx, z: cz, yaw: snapYaw };
+            }
+          }
+        }
+      }
+    }
+
+    if (bestSnap) {
+      return {
+        x: Math.round(bestSnap.x * 100) / 100,
+        z: Math.round(bestSnap.z * 100) / 100,
+        yaw: bestSnap.yaw,
+        snapped: true
+      };
+    }
+  }
+
+  // 2. Soft X / Z axis alignment with any nearby placed garden object
+  let bestDx = axisSnapDist;
+  let bestDz = axisSnapDist;
+  let snapX = rawX;
+  let snapZ = rawZ;
+  let snapped = false;
+
+  for (const other of others) {
+    if (other.id === moving.id) continue;
+    const dx = Math.abs(rawX - other.x);
+    if (dx < bestDx) {
+      bestDx = dx;
+      snapX = other.x;
+      snapped = true;
+    }
+    const dz = Math.abs(rawZ - other.z);
+    if (dz < bestDz) {
+      bestDz = dz;
+      snapZ = other.z;
+      snapped = true;
+    }
+  }
+
+  return {
+    x: Math.round(snapX * 100) / 100,
+    z: Math.round(snapZ * 100) / 100,
+    yaw: curYaw,
+    snapped
+  };
+}
+
 /**
  * Build an optional ground plot surface (lawn, crushed gravel, or architectural stone)
  * sized to the configured garden plot. Returns null for 'grid' so the default grid remains visible.
