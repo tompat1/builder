@@ -3429,23 +3429,24 @@
           </p>
           <p class="text-[11px] text-slate-500"><Cms k="garden.housePlaceHint" /></p>
 
-          <!-- Interactive clickable 2D plot preview -->
-          <div
-            id="garden-plot-map"
-            class="relative mx-auto w-full max-w-[230px] cursor-crosshair overflow-hidden rounded-lg border-2 border-emerald-900/35 select-none"
-            :style="{
-              aspectRatio: `${gardenPlotMetrics.widthM} / ${gardenPlotMetrics.depthM}`,
-              maxHeight: '148px',
-              backgroundColor: store.gardenGround === 'gravel' ? '#d8d2c6' : store.gardenGround === 'stone' ? '#cbd0d4' : '#8cb06c'
-            }"
-            @click="onPlotMapClick"
-          >
-            <!-- House footprint inside garden -->
+          <!-- Interactive clickable 2D plot preview (true uniform scale matching 3D proportions) -->
+          <div class="flex items-center justify-center rounded-lg bg-slate-50/80 py-2">
             <div
-              class="pointer-events-none absolute flex items-center justify-center rounded border-2 border-slate-900 bg-white/95 text-[9px] font-extrabold text-slate-800 shadow-sm transition-all duration-150"
-              :style="gardenHouseBoxStyle"
+              id="garden-plot-map"
+              class="relative cursor-crosshair overflow-hidden rounded-md border-2 border-emerald-900/45 select-none shadow-xs transition-all duration-150"
+              :style="gardenPlotMapStyle"
+              @click="onPlotMapClick"
             >
-              <span>{{ (store.dimensions.width / 1000).toFixed(1) }}×{{ (store.dimensions.depth / 1000).toFixed(1) }}</span>
+              <!-- House footprint inside garden (true aspect ratio) -->
+              <div
+                class="pointer-events-none absolute flex items-center justify-center rounded-[3px] border-2 border-slate-900 bg-white/95 text-[8px] font-extrabold text-slate-800 shadow-sm transition-all duration-150 overflow-hidden"
+                :style="gardenHouseBoxStyle"
+                :title="`${(store.dimensions.width / 1000).toFixed(1)} × ${(store.dimensions.depth / 1000).toFixed(1)} m`"
+              >
+                <span v-if="gardenHouseLabelFits" class="truncate px-0.5">
+                  {{ (store.dimensions.width / 1000).toFixed(1) }}×{{ (store.dimensions.depth / 1000).toFixed(1) }}
+                </span>
+              </div>
             </div>
           </div>
 
@@ -3831,6 +3832,33 @@ const gardenMaxHouseOffsetX = computed(() =>
 const gardenMaxHouseOffsetZ = computed(() =>
   Math.max(0, Number((gardenPlotMetrics.value.depthM / 2 - (store.dimensions.depth || 5000) / 2000 - 0.5).toFixed(1)))
 );
+
+const gardenPlotScalePxPerM = computed(() => {
+  const m = gardenPlotMetrics.value;
+  return Math.min(240 / Math.max(1, m.widthM), 180 / Math.max(1, m.depthM));
+});
+
+const gardenPlotMapStyle = computed(() => {
+  const m = gardenPlotMetrics.value;
+  const scale = gardenPlotScalePxPerM.value;
+  return {
+    width: `${Math.max(28, Math.round(m.widthM * scale))}px`,
+    height: `${Math.max(28, Math.round(m.depthM * scale))}px`,
+    backgroundColor:
+      store.gardenGround === 'gravel'
+        ? '#d8d2c6'
+        : store.gardenGround === 'stone'
+          ? '#cbd0d4'
+          : '#8cb06c'
+  };
+});
+
+const gardenHouseLabelFits = computed(() => {
+  const scale = gardenPlotScalePxPerM.value;
+  const hwPx = ((store.dimensions.width || 6000) / 1000) * scale;
+  const hdPx = ((store.dimensions.depth || 5000) / 1000) * scale;
+  return hwPx >= 42 && hdPx >= 18;
+});
 
 const gardenHouseBoxStyle = computed(() => {
   const m = gardenPlotMetrics.value;
