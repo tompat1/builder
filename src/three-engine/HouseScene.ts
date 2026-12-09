@@ -235,6 +235,7 @@ export interface SceneConfig {
   gardenGrowthYears?: number;
   gardenItems?: GardenItem[];
   gardenTopDown?: boolean;
+  cameraNavMode?: 'orbit' | 'pan';
   loftPlacement?: LoftPlacement;
   loftAreaSqMeters?: number;
   hasLoftStair?: boolean;
@@ -485,6 +486,7 @@ export class HouseScene {
     startPt: { x: number; y: number; z: number };
     hasMoved: boolean;
   } | null = null;
+  private outsideGroundClickDown: { x: number; y: number; pointerId: number } | null = null;
   private draggingRoom: {
     roomId: string;
     pointerId: number;
@@ -820,6 +822,7 @@ export class HouseScene {
     this.scene.add(this.dimensionsGroup);
 
     this.setupRaycasting();
+    this.applyCameraNavMode();
     this.rebuildScene();
     this.cameraReady = true;
     this.animate();
@@ -1571,6 +1574,30 @@ export class HouseScene {
       this.updateRoomPreview(null);
       return;
     }
+    if (this.outsideGroundClickDown) {
+      const down = this.outsideGroundClickDown;
+      this.outsideGroundClickDown = null;
+      if (
+        e.pointerId === down.pointerId
+        && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6
+        && this.outsideShell()
+        && !this.walkthrough?.active
+        && this.currentConfig.interactionMode === 'default'
+        && !this.measuring
+        && !this.currentConfig.framingWalkthrough
+      ) {
+        const pt = this.roomPointAt(e.clientX, e.clientY, 0);
+        if (pt) {
+          const shell = this.timberShell();
+          const outsideHouse =
+            Math.abs(pt.x) > shell.widthM / 2 + 0.12
+            || Math.abs(pt.z) > shell.depthM / 2 + 0.12;
+          if (outsideHouse && Math.hypot(pt.x, pt.z) <= 32) {
+            this.centerViewOnGardenPoint(shell.x + pt.x, shell.z + pt.z);
+          }
+        }
+      }
+    }
     if (this.draggingFixture) {
       this.setHoveredFixture(null);
       const distance = Math.hypot(
@@ -1917,6 +1944,30 @@ export class HouseScene {
         }
       }
     }
+    if (this.outsideGroundClickDown) {
+      const down = this.outsideGroundClickDown;
+      this.outsideGroundClickDown = null;
+      if (
+        e.pointerId === down.pointerId
+        && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6
+        && this.outsideShell()
+        && !this.walkthrough?.active
+        && this.currentConfig.interactionMode === 'default'
+        && !this.measuring
+        && !this.currentConfig.framingWalkthrough
+      ) {
+        const pt = this.roomPointAt(e.clientX, e.clientY, 0);
+        if (pt) {
+          const shell = this.timberShell();
+          const outsideHouse =
+            Math.abs(pt.x) > shell.widthM / 2 + 0.12
+            || Math.abs(pt.z) > shell.depthM / 2 + 0.12;
+          if (outsideHouse && Math.hypot(pt.x, pt.z) <= 32) {
+            this.centerViewOnGardenPoint(shell.x + pt.x, shell.z + pt.z);
+          }
+        }
+      }
+    }
     if (this.draggingFixture) {
       const drag = this.draggingFixture;
       this.draggingFixture = null;
@@ -2018,6 +2069,7 @@ export class HouseScene {
   };
 
   private cancelActiveDrag = () => {
+    this.outsideGroundClickDown = null;
     if (this.draggingFixture) {
       const drag = this.draggingFixture;
       const delta = new THREE.Vector3(
@@ -2448,7 +2500,20 @@ export class HouseScene {
         } else {
           this.selectPanel(slotId, hit, e.clientX, e.clientY);
         }
+        return;
       }
+    }
+
+    // Track clean click on open yard/garden ground in Outside mode to center the view there
+    if (
+      this.outsideShell()
+      && !this.walkthrough?.active
+      && this.currentConfig.interactionMode === 'default'
+      && !this.measuring
+      && !this.currentConfig.framingWalkthrough
+      && e.button === 0
+    ) {
+      this.outsideGroundClickDown = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
     }
   };
 
@@ -10277,6 +10342,12 @@ export class HouseScene {
       this.requestRender();
       return;
     }
+    if (config.cameraNavMode !== undefined && Object.keys(config).length === 1) {
+      this.currentConfig.cameraNavMode = config.cameraNavMode;
+      this.applyCameraNavMode();
+      this.requestRender();
+      return;
+    }
     if (config.furnitureOverrides !== undefined && Object.keys(config).length === 1) {
       this.currentConfig.furnitureOverrides = config.furnitureOverrides;
       if (this.walkthroughFurniture.visible && !this.draggingFurniture) {
@@ -12262,6 +12333,36 @@ export class HouseScene {
   public reframeInterior() {
     this.followFrame = true;
     this.frameInterior();
+  }
+
+  /** Switch left-drag between Arrow (orbit/rotate around axis) and Hand (free pan/drag stage). */
+  private applyCameraNavMode() {
+    if (this.walkthrough?.active) return;
+    const isPan = this.currentConfig.cameraNavMode === 'pan';
+    this.controls.enablePan = true;
+    this.applyCameraNavMode();
+    this.controls.screenSpacePanning = isPan;
+    this.controls.mouseButtons.LEFT = isPan ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+    this.controls.mouseButtons.RIGHT = isPan ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
+    this.controls.touches.ONE = isPan ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
+    if (!this.measuring) {
+      const cursor = isPan ? 'grab' : 'default';
+      this.container.style.cursor = cursor;
+      if (this.renderer?.domElement) {
+        this.renderer.domElement.style.cursor = cursor;
+      }
+    }
+  }
+
+  /** Smoothly center the camera and orbit target on a clicked point in the garden, keeping current angle & zoom. */
+  public centerViewOnGardenPoint(worldX: number, worldZ: number) {
+    const dx = worldX - this.controls.target.x;
+    const dz = worldZ - this.controls.target.z;
+    if (Math.hypot(dx, dz) < 0.08) return;
+    this.followFrame = false;
+    const nextCam = this.camera.position.clone().add(new THREE.Vector3(dx, 0, dz));
+    const nextTarget = new THREE.Vector3(worldX, this.controls.target.y, worldZ);
+    this.flyCamera(nextCam, nextTarget, 3.5, 0.1);
   }
 
   /** Smoothly frame a bird's-eye top-down overview centered on the entire garden plot. */

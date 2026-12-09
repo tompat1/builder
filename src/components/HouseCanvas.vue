@@ -712,6 +712,7 @@ onMounted(() => {
       gardenGrowthYears: store.gardenGrowthYears,
       gardenItems: store.gardenItems,
       gardenTopDown: store.gardenTopDown,
+      cameraNavMode: store.cameraNavMode,
       loftCount: store.loftCount,
       loftPlacement: store.loftPlacement,
       loftAreaSqMeters: store.selectedLoftSize,
@@ -1127,6 +1128,13 @@ watch(
 );
 
 watch(
+  () => store.cameraNavMode,
+  (cameraNavMode) => {
+    engine?.updateConfig({ cameraNavMode });
+  }
+);
+
+watch(
   () => store.viewMode,
   (mode) => {
     if (mode !== 'utsida' && store.gardenTopDown) {
@@ -1167,6 +1175,7 @@ watch(
       gardenGrowthYears: store.gardenGrowthYears,
       gardenItems: store.gardenItems,
       gardenTopDown: store.gardenTopDown,
+      cameraNavMode: store.cameraNavMode,
       concreteWidthMm: width,
       concreteDepthMm: depth,
       concreteHeightMm: height,

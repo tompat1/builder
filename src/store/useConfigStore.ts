@@ -904,6 +904,7 @@ export const useConfigStore = defineStore('config', () => {
   const gardenItems = ref<GardenItem[]>([]);
   const selectedGardenItemId = ref<string | null>(null);
   const gardenTopDown = ref(false);
+  const cameraNavMode = ref<'orbit' | 'pan'>('orbit');
   /** Stugan V4: bedroom partitions stay unlocked until the stair solution is accepted. */
   const stuganBedroomWallsLocked = ref(false);
   const selectedRoomId = ref<string | null>(null);
@@ -1563,6 +1564,14 @@ export const useConfigStore = defineStore('config', () => {
 
   const toggleGardenTopDown = () => {
     setGardenTopDown(!gardenTopDown.value);
+  };
+
+  const setCameraNavMode = (mode: 'orbit' | 'pan') => {
+    cameraNavMode.value = mode;
+  };
+
+  const toggleCameraNavMode = () => {
+    cameraNavMode.value = cameraNavMode.value === 'orbit' ? 'pan' : 'orbit';
   };
 
   const addGardenItem = (type: GardenItemType) => {
@@ -3735,6 +3744,9 @@ export const useConfigStore = defineStore('config', () => {
     gardenTopDown,
     setGardenTopDown,
     toggleGardenTopDown,
+    cameraNavMode,
+    setCameraNavMode,
+    toggleCameraNavMode,
     setGardenPlotSize,
     setGardenHousePosition,
     placeHouseInGardenPreset,

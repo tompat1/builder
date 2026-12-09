@@ -38,8 +38,55 @@
         :class="toolsOpen ? '' : 'max-[1179px]:hidden'"
         @scroll.passive="onToolScroll"
       >
-    <!-- Camera toolbar: daylight, zoom, fullscreen, view -->
+    <!-- Camera toolbar: cursor mode (orbit/hand), daylight, top-down, zoom, fullscreen, view -->
     <div class="flex shrink-0 flex-row items-end gap-1 min-[1180px]:w-fit min-[1180px]:flex-col min-[1180px]:items-start min-[1180px]:self-start min-[1180px]:rounded-2xl min-[1180px]:border min-[1180px]:border-slate-200/80 min-[1180px]:bg-white/95 min-[1180px]:p-1.5 min-[1180px]:shadow-md min-[1180px]:backdrop-blur-md">
+      <button
+        type="button"
+        id="btn-tool-cursor-mode"
+        @click="store.toggleCameraNavMode()"
+        :class="[
+          'group relative w-12 h-12 rounded-xl flex items-center justify-center transition-colors',
+          store.cameraNavMode === 'pan'
+            ? 'bg-slate-900 text-white shadow-2xs'
+            : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100'
+        ]"
+        :aria-label="store.cameraNavMode === 'pan' ? t('tools.cursorHand') : t('tools.cursorOrbit')"
+        :aria-pressed="store.cameraNavMode === 'pan'"
+      >
+        <!-- Hand icon when in free-pan/drag mode -->
+        <svg
+          v-if="store.cameraNavMode === 'pan'"
+          class="w-6 h-6"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.9"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M18 11V6a2 2 0 0 0-4 0v4" />
+          <path d="M14 10V4a2 2 0 0 0-4 0v6" />
+          <path d="M10 10.5V6a2 2 0 0 0-4 0v8" />
+          <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
+        </svg>
+        <!-- Pointer arrow icon when in orbit/rotate mode -->
+        <svg
+          v-else
+          class="w-6 h-6"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.9"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M5 3l14 9-6.5 1.8L10 20 5 3z" />
+        </svg>
+        <span class="tool-tip"><Cms :k="store.cameraNavMode === 'pan' ? 'tools.cursorHand' : 'tools.cursorOrbit'" /></span>
+      </button>
+
+      <div class="mx-1 hidden h-px bg-slate-100 min-[1180px]:block"></div>
+
       <div ref="sunBox" class="relative">
         <div
           id="sun-timebox"
