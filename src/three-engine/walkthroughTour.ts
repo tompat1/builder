@@ -36,6 +36,8 @@ export interface WalkthroughPlanInput {
   rooms: WalkthroughRoomInfo[];
   /** Optional connected sauna accessed through a house wall door. */
   sauna?: WalkthroughSaunaInfo | null;
+  /** Optional world-space loft staircase so the initial walkthrough climbs up & down the stairs. */
+  stair?: WorldStairFlight | null;
 }
 
 export interface WalkthroughStage {
@@ -49,6 +51,9 @@ export interface WalkthroughStage {
   saunaDoorSlotId?: string;
   /** 0 = closed, 1 = fully open for the connected sauna door. */
   saunaDoorOpen?: number;
+  /** Optional stair-tread step count & bob amplitude for stair-climbing stages. */
+  stepCount?: number;
+  stepBobM?: number;
   position: THREE.Vector3;
   lookAt: THREE.Vector3;
 }
@@ -504,23 +509,81 @@ export function buildWalkthroughStages(input: WalkthroughPlanInput): Walkthrough
       loftWalkY + 1.25
     );
 
-    // First look up toward the loft from the open double-height area
     const openXZ = clampInside(
       shell.x + (shell.x - loftCenterX) * 0.65,
       shell.z + (shell.z - loftCenterZ) * 0.65,
       shell,
       0.6
     );
-    stages.push({
-      id: 'loft-ascent',
-      labelKey: 'walkthrough.ascendingLoft',
-      durationMs: 2100,
-      doorOpen: 0,
-      position: new THREE.Vector3(openXZ.x, loftCamY, openXZ.z),
-      lookAt: new THREE.Vector3(loftCenterX, loftWalkY + 0.65, loftCenterZ)
-    });
 
-    // Sweep onto the loft deck and show loft rooms (or look back over the open room)
+    const stair = input.stair;
+    let stairFoot: THREE.Vector3 | null = null;
+    let stairLanding: THREE.Vector3 | null = null;
+    let stairTreads = 10;
+
+    if (stair) {
+      const sdx = stair.top.x - stair.bottom.x;
+      const sdz = stair.top.z - stair.bottom.z;
+      const sRun = Math.hypot(sdx, sdz) || 1;
+      const climbX = sdx / sRun;
+      const climbZ = sdz / sRun;
+      const stairRise = Math.abs(stair.top.y - stair.bottom.y);
+      stairTreads = Math.max(8, Math.min(15, Math.round(stairRise / 0.2)));
+
+      const footClamped = clampInside(
+        stair.bottom.x - climbX * 0.45,
+        stair.bottom.z - climbZ * 0.45,
+        shell,
+        0.38
+      );
+      stairFoot = new THREE.Vector3(footClamped.x, eyeY, footClamped.z);
+
+      let landX = stair.top.x + climbX * 0.48;
+      let landZ = stair.top.z + climbZ * 0.48;
+      if (loftBounds) {
+        const minX = shell.x + loftBounds.minX + 0.35;
+        const maxX = shell.x + loftBounds.maxX - 0.35;
+        const minZ = shell.z + loftBounds.minZ + 0.35;
+        const maxZ = shell.z + loftBounds.maxZ - 0.35;
+        if (minX <= maxX) landX = Math.min(maxX, Math.max(minX, landX));
+        if (minZ <= maxZ) landZ = Math.min(maxZ, Math.max(minZ, landZ));
+      }
+      stairLanding = new THREE.Vector3(landX, loftCamY, landZ);
+
+      // 5a. Walk to the foot of the stairs looking up toward the loft
+      stages.push({
+        id: 'loft-stair-approach',
+        labelKey: 'walkthrough.ascendingLoft',
+        durationMs: 1200,
+        doorOpen: 0,
+        position: stairFoot.clone(),
+        lookAt: new THREE.Vector3(stair.top.x + climbX * 0.35, loftCamY + 0.15, stair.top.z + climbZ * 0.35)
+      });
+
+      // 5b. Climb step-by-step up the staircase onto the loft landing
+      stages.push({
+        id: 'loft-ascent',
+        labelKey: 'walkthrough.ascendingLoft',
+        durationMs: Math.min(2200, Math.max(1450, stairTreads * 145)),
+        doorOpen: 0,
+        stepCount: stairTreads,
+        stepBobM: 0.048,
+        position: stairLanding.clone(),
+        lookAt: new THREE.Vector3(loftCenterX, loftWalkY + 0.7, loftCenterZ)
+      });
+    } else {
+      // Fallback when no staircase is present: rise from the open double-height area
+      stages.push({
+        id: 'loft-ascent',
+        labelKey: 'walkthrough.ascendingLoft',
+        durationMs: 2100,
+        doorOpen: 0,
+        position: new THREE.Vector3(openXZ.x, loftCamY, openXZ.z),
+        lookAt: new THREE.Vector3(loftCenterX, loftWalkY + 0.65, loftCenterZ)
+      });
+    }
+
+    // 5c. Sweep onto the loft deck and show loft rooms (or look back over the open room)
     const loftRooms = rooms.filter((r) => r.y > 1);
     const loftSpot = clampInside(
       loftCenterX + (openXZ.x - loftCenterX) * 0.25,
@@ -541,6 +604,28 @@ export function buildWalkthroughStages(input: WalkthroughPlanInput): Walkthrough
       position: new THREE.Vector3(loftSpot.x, loftCamY, loftSpot.z),
       lookAt: loftTarget
     });
+
+    // 5d. Walk back down the stairs to the ground floor before settling
+    if (stairFoot && stairLanding) {
+      stages.push({
+        id: 'loft-stair-top',
+        labelKey: 'walkthrough.onLoft',
+        durationMs: 950,
+        doorOpen: 0,
+        position: stairLanding.clone(),
+        lookAt: new THREE.Vector3(stairFoot.x, eyeY - 0.15, stairFoot.z)
+      });
+      stages.push({
+        id: 'loft-descent',
+        labelKey: 'walkthrough.tourComplete',
+        durationMs: Math.min(1900, Math.max(1300, stairTreads * 130)),
+        doorOpen: 0.2,
+        stepCount: stairTreads,
+        stepBobM: 0.042,
+        position: stairFoot.clone(),
+        lookAt: new THREE.Vector3(shell.x, 1.65, shell.z)
+      });
+    }
   }
 
   // 6. Settle at a wide interior vantage so user can freely look around

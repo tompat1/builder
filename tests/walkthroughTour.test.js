@@ -488,4 +488,24 @@ test('buildStairClimbPath animates walking up and down the stairs and detectKeyb
     }),
     'down'
   );
+
+  // Initial walkthrough routes up and down the stairs when stair geometry is provided
+  const tourStages = buildWalkthroughStages({
+    doorPos: { x: -1.2, y: 1.3, z: 3.3 },
+    outwardNormal: { x: 0, y: 0, z: 1 },
+    shell: { x: 0, z: 0, widthM: 6.0, depthM: 6.6, heightM: 5.5 },
+    hasLoft: true,
+    loftWalkY: 2.95,
+    loftBounds: { minX: -2.8, maxX: 2.8, minZ: -3.1, maxZ: -0.9 },
+    rooms: [],
+    stair
+  });
+  const ids = tourStages.map((s) => s.id);
+  assert.ok(ids.includes('loft-stair-approach'), 'Walks to the foot of the stairs');
+  assert.ok(ids.includes('loft-ascent'), 'Climbs up the stairs to the loft');
+  assert.ok(ids.includes('loft-descent'), 'Walks back down the stairs to the ground floor');
+  const ascentStage = tourStages.find((s) => s.id === 'loft-ascent');
+  const descentStage = tourStages.find((s) => s.id === 'loft-descent');
+  assert.ok((ascentStage?.stepCount ?? 0) >= 8, 'Initial walkthrough stair ascent uses step cadence');
+  assert.ok((descentStage?.stepCount ?? 0) >= 8, 'Initial walkthrough stair descent uses step cadence');
 });

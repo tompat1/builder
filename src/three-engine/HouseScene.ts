@@ -12315,7 +12315,8 @@ export class HouseScene {
       loftWalkY,
       loftBounds,
       rooms,
-      sauna: saunaTour
+      sauna: saunaTour,
+      stair: this.currentConfig.hasLoft ? this.getWorldStairFlight() : null
     });
     for (const [id, point] of [['living', furnished.living], ['loft-view', furnished.loftBed]] as const) {
       if (!point) continue;
@@ -13196,6 +13197,11 @@ export class HouseScene {
 
     wt.basePos.lerpVectors(wt.fromPos, stage.position, t);
     wt.baseTarget.lerpVectors(wt.fromTarget, stage.lookAt, t);
+    if (stage.stepCount && stage.stepBobM && raw < 1) {
+      const bob = Math.sin(t * Math.PI * stage.stepCount) * stage.stepBobM * Math.sin(t * Math.PI);
+      wt.basePos.y += bob;
+      wt.baseTarget.y += bob;
+    }
 
     const interiorFov = effectiveWalkthroughFov(this.walkthroughSettings, true, wt.savedFov);
     const desiredFov = stage.id === 'approach'
