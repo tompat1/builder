@@ -59,7 +59,7 @@ export interface WalkthroughStage {
 }
 
 export interface WalkthroughSettings {
-  /** Playback speed multiplier (0.4 .. 2.5, default 1.0) */
+  /** Playback speed multiplier (0.4 .. 2.5, default 0.5) */
   speed: number;
   /** Interior wide-angle camera FOV in degrees (55 .. 92, default 74) */
   fov: number;
@@ -70,7 +70,7 @@ export interface WalkthroughSettings {
 }
 
 export const DEFAULT_WALKTHROUGH_SETTINGS: WalkthroughSettings = {
-  speed: 1,
+  speed: 0.5,
   fov: 48,
   eyeLevelOffset: 0,
   zoomOutMode: false
