@@ -252,6 +252,30 @@
       <div class="mx-1 hidden h-px bg-slate-100 min-[1180px]:block"></div>
 
       <button
+        v-if="store.viewMode === 'utsida'"
+        type="button"
+        id="btn-tool-topdown"
+        @click="store.toggleGardenTopDown()"
+        :class="[
+          'group relative w-12 h-12 rounded-xl flex items-center justify-center transition-colors',
+          store.gardenTopDown
+            ? 'bg-emerald-800 text-white shadow-2xs'
+            : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100'
+        ]"
+        :aria-label="t('garden.viewTopDown')"
+        :aria-pressed="store.gardenTopDown"
+      >
+        <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="2" />
+          <rect x="8" y="8" width="8" height="8" rx="1" />
+          <path d="M12 3v5M12 16v5M3 12h5M16 12h5" opacity="0.5" />
+        </svg>
+        <span class="tool-tip"><Cms k="garden.viewTopDown" /></span>
+      </button>
+
+      <div v-if="store.viewMode === 'utsida'" class="mx-1 hidden h-px bg-slate-100 min-[1180px]:block"></div>
+
+      <button
         type="button"
         id="btn-tool-zoom-in"
         @click="$emit('zoom-in')"

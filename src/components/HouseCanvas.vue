@@ -707,9 +707,11 @@ onMounted(() => {
       hasLoft: store.hasLoft,
       stageWalkthroughHome: !['size-sauna', 'size-shed', 'size-garage'].includes(store.selectedSizeId),
       furnitureOverrides: store.furnitureOverrides,
+      gardenPlot: store.gardenPlot,
       gardenGround: store.gardenGround,
       gardenGrowthYears: store.gardenGrowthYears,
       gardenItems: store.gardenItems,
+      gardenTopDown: store.gardenTopDown,
       loftCount: store.loftCount,
       loftPlacement: store.loftPlacement,
       loftAreaSqMeters: store.selectedLoftSize,
@@ -1117,11 +1119,20 @@ watch(
 );
 
 watch(
-  [() => store.gardenGround, () => store.gardenGrowthYears, () => store.gardenItems] as const,
-  ([gardenGround, gardenGrowthYears, gardenItems]) => {
-    engine?.updateConfig({ gardenGround, gardenGrowthYears, gardenItems });
+  [() => store.gardenPlot, () => store.gardenGround, () => store.gardenGrowthYears, () => store.gardenItems, () => store.gardenTopDown] as const,
+  ([gardenPlot, gardenGround, gardenGrowthYears, gardenItems, gardenTopDown]) => {
+    engine?.updateConfig({ gardenPlot, gardenGround, gardenGrowthYears, gardenItems, gardenTopDown });
   },
   { deep: true }
+);
+
+watch(
+  () => store.viewMode,
+  (mode) => {
+    if (mode !== 'utsida' && store.gardenTopDown) {
+      store.setGardenTopDown(false);
+    }
+  }
 );
 
 watch(
@@ -1151,9 +1162,11 @@ watch(
       concreteBase: id === 'size-paabyggnad',
       stageWalkthroughHome: !['size-sauna', 'size-shed', 'size-garage'].includes(id),
       furnitureOverrides: store.furnitureOverrides,
+      gardenPlot: store.gardenPlot,
       gardenGround: store.gardenGround,
       gardenGrowthYears: store.gardenGrowthYears,
       gardenItems: store.gardenItems,
+      gardenTopDown: store.gardenTopDown,
       concreteWidthMm: width,
       concreteDepthMm: depth,
       concreteHeightMm: height,

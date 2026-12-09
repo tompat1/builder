@@ -154,15 +154,18 @@ export type CameraView = {
 };
 
 import {
+  DEFAULT_GARDEN_PLOT,
   GARDEN_CATALOG,
   GARDEN_GROUND_SURFACES,
   GARDEN_ITEM_TYPES,
+  clampHouseInPlot,
   type GardenGroundSurface,
   type GardenItem,
-  type GardenItemType
+  type GardenItemType,
+  type GardenPlotConfig
 } from '../three-engine/gardenElements';
 
-export type { GardenGroundSurface, GardenItem, GardenItemType };
+export type { GardenGroundSurface, GardenItem, GardenItemType, GardenPlotConfig };
 
 export type ViewMode = 'utsida' | 'insida' | 'blueprint';
 export type CategoryKey = 'size' | 'color' | 'roof' | 'loft' | 'interior' | 'doors' | 'windows' | 'gates' | 'extras' | 'garden';
@@ -895,10 +898,12 @@ export const useConfigStore = defineStore('config', () => {
   const placedRooms = ref<Record<string, PlacedRoom>>({});
   const furnitureOverrides = ref<Record<string, FurnitureOverride>>({});
   // Garden & plants
+  const gardenPlot = ref<GardenPlotConfig>({ ...DEFAULT_GARDEN_PLOT });
   const gardenGround = ref<GardenGroundSurface>('grid');
   const gardenGrowthYears = ref(1);
   const gardenItems = ref<GardenItem[]>([]);
   const selectedGardenItemId = ref<string | null>(null);
+  const gardenTopDown = ref(false);
   /** Stugan V4: bedroom partitions stay unlocked until the stair solution is accepted. */
   const stuganBedroomWallsLocked = ref(false);
   const selectedRoomId = ref<string | null>(null);
@@ -1124,6 +1129,7 @@ export const useConfigStore = defineStore('config', () => {
       notes: notes.value,
       placedRooms: placedRooms.value,
       furnitureOverrides: furnitureOverrides.value,
+      gardenPlot: gardenPlot.value,
       gardenGround: gardenGround.value,
       gardenGrowthYears: gardenGrowthYears.value,
       gardenItems: gardenItems.value,
@@ -1285,6 +1291,21 @@ export const useConfigStore = defineStore('config', () => {
       }
       placedRooms.value = acceptPlacedRooms(data.placedRooms);
       furnitureOverrides.value = acceptFurnitureOverrides(data.furnitureOverrides);
+      if (data.gardenPlot && typeof data.gardenPlot === 'object') {
+        const clampedPlot = clampHouseInPlot(
+          data.gardenPlot,
+          (dimensions.value?.width ?? 6000) / 1000,
+          (dimensions.value?.depth ?? 5000) / 1000
+        );
+        gardenPlot.value = {
+          widthM: clampedPlot.widthM,
+          depthM: clampedPlot.depthM,
+          houseX: clampedPlot.houseX,
+          houseZ: clampedPlot.houseZ
+        };
+      } else {
+        gardenPlot.value = { ...DEFAULT_GARDEN_PLOT };
+      }
       gardenGround.value = GARDEN_GROUND_SURFACES.has(data.gardenGround) ? data.gardenGround : 'grid';
       gardenGrowthYears.value =
         typeof data.gardenGrowthYears === 'number' && Number.isFinite(data.gardenGrowthYears)
@@ -1468,6 +1489,60 @@ export const useConfigStore = defineStore('config', () => {
     saveSnapshot();
   };
 
+  const setGardenPlotSize = (widthM: number, depthM: number) => {
+    const hw = (dimensions.value?.width ?? 6000) / 1000;
+    const hd = (dimensions.value?.depth ?? 5000) / 1000;
+    const clamped = clampHouseInPlot(
+      { ...gardenPlot.value, widthM, depthM },
+      hw,
+      hd
+    );
+    gardenPlot.value = {
+      widthM: clamped.widthM,
+      depthM: clamped.depthM,
+      houseX: clamped.houseX,
+      houseZ: clamped.houseZ
+    };
+    // Auto-enable lawn when user sizes a garden from bare grid so the plot is immediately tangible
+    if (gardenGround.value === 'grid') {
+      gardenGround.value = 'lawn';
+    }
+    saveSnapshot();
+  };
+
+  const setGardenHousePosition = (houseX: number, houseZ: number) => {
+    const hw = (dimensions.value?.width ?? 6000) / 1000;
+    const hd = (dimensions.value?.depth ?? 5000) / 1000;
+    const clamped = clampHouseInPlot(
+      { ...gardenPlot.value, houseX, houseZ },
+      hw,
+      hd
+    );
+    gardenPlot.value = {
+      widthM: clamped.widthM,
+      depthM: clamped.depthM,
+      houseX: clamped.houseX,
+      houseZ: clamped.houseZ
+    };
+    if (gardenGround.value === 'grid') {
+      gardenGround.value = 'lawn';
+    }
+    saveSnapshot();
+  };
+
+  const placeHouseInGardenPreset = (preset: 'center' | 'back-center' | 'back-left' | 'back-right' | 'front-center') => {
+    const hw = (dimensions.value?.width ?? 6000) / 1000;
+    const hd = (dimensions.value?.depth ?? 5000) / 1000;
+    const p = clampHouseInPlot(gardenPlot.value, hw, hd);
+    const maxX = Math.max(0, p.widthM / 2 - hw / 2 - 1.2);
+    const maxZ = Math.max(0, p.depthM / 2 - hd / 2 - 1.2);
+    if (preset === 'center') setGardenHousePosition(0, 0);
+    else if (preset === 'back-center') setGardenHousePosition(0, -maxZ);
+    else if (preset === 'back-left') setGardenHousePosition(-maxX, -maxZ);
+    else if (preset === 'back-right') setGardenHousePosition(maxX, -maxZ);
+    else if (preset === 'front-center') setGardenHousePosition(0, maxZ);
+  };
+
   const setGardenGrowthYears = (years: number) => {
     const clamped = Math.min(5, Math.max(1, Math.round(years)));
     if (gardenGrowthYears.value === clamped) return;
@@ -1477,6 +1552,17 @@ export const useConfigStore = defineStore('config', () => {
 
   const selectGardenItem = (id: string | null) => {
     selectedGardenItemId.value = id && gardenItems.value.some((it) => it.id === id) ? id : null;
+  };
+
+  const setGardenTopDown = (on: boolean) => {
+    if (on && viewMode.value !== 'utsida') {
+      viewMode.value = 'utsida';
+    }
+    gardenTopDown.value = Boolean(on);
+  };
+
+  const toggleGardenTopDown = () => {
+    setGardenTopDown(!gardenTopDown.value);
   };
 
   const addGardenItem = (type: GardenItemType) => {
@@ -3641,10 +3727,17 @@ export const useConfigStore = defineStore('config', () => {
     furnitureOverrides,
     setFurnitureOverride,
     resetFurnitureOverrides,
+    gardenPlot,
     gardenGround,
     gardenGrowthYears,
     gardenItems,
     selectedGardenItemId,
+    gardenTopDown,
+    setGardenTopDown,
+    toggleGardenTopDown,
+    setGardenPlotSize,
+    setGardenHousePosition,
+    placeHouseInGardenPreset,
     setGardenGround,
     setGardenGrowthYears,
     selectGardenItem,

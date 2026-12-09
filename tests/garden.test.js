@@ -5,6 +5,8 @@ import {
   GARDEN_CATALOG,
   buildGardenGroundMesh,
   buildGardenItemModel,
+  buildGardenPlotGroup,
+  clampHouseInPlot,
   gardenGrowthMetrics
 } from '../src/three-engine/gardenElements.ts';
 
@@ -71,4 +73,26 @@ test('hedge model respects custom lengthM and buildGardenGroundMesh creates lawn
     assert.ok(mesh, `${surface} ground surface builds a 3D mesh`);
     assert.equal(mesh.name, `garden_ground_${surface}`);
   }
+});
+
+test('clampHouseInPlot keeps house inside garden boundaries and buildGardenPlotGroup offsets the plot', () => {
+  const centered = clampHouseInPlot({ widthM: 16, depthM: 14, houseX: 0, houseZ: 0 }, 6, 6);
+  assert.equal(centered.leftM, 5);
+  assert.equal(centered.rightM, 5);
+  assert.equal(centered.backM, 4);
+  assert.equal(centered.frontM, 4);
+
+  // Trying to push house outside the garden clamps cleanly with 0.5 m setback
+  const clamped = clampHouseInPlot({ widthM: 16, depthM: 14, houseX: -20, houseZ: -20 }, 6, 6);
+  assert.equal(clamped.houseX, -4.5);
+  assert.equal(clamped.houseZ, -3.5);
+  assert.equal(clamped.leftM, 0.5);
+  assert.equal(clamped.backM, 0.5);
+
+  const plotGroup = buildGardenPlotGroup('lawn', 6, 6, { widthM: 20, depthM: 16, houseX: -3, houseZ: -2 }, true);
+  const ground = plotGroup.getObjectByName('garden_ground_lawn');
+  const border = plotGroup.getObjectByName('garden_plot_border');
+  assert.ok(ground && border, 'Plot builds both ground surface and property-line border');
+  assert.equal(ground.position.x, 3, 'Shifts plot +3 m when house is placed -3 m toward left of garden');
+  assert.equal(ground.position.z, 2, 'Shifts plot +2 m when house is placed -2 m toward back of garden');
 });

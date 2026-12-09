@@ -155,10 +155,12 @@ import {
   computeViewportPanScalars
 } from './viewportCenter';
 import {
-  buildGardenGroundMesh,
   buildGardenItemModel,
+  buildGardenPlotGroup,
+  clampHouseInPlot,
   type GardenGroundSurface,
-  type GardenItem
+  type GardenItem,
+  type GardenPlotConfig
 } from './gardenElements';
 import {
   DEFAULT_WALKTHROUGH_SETTINGS,
@@ -228,9 +230,11 @@ export interface SceneConfig {
   stageWalkthroughHome?: boolean;
   /** User-adjusted interior furniture placements (house-local x, z, yaw). */
   furnitureOverrides?: Record<string, { x: number; z: number; yaw: number }>;
+  gardenPlot?: GardenPlotConfig;
   gardenGround?: GardenGroundSurface;
   gardenGrowthYears?: number;
   gardenItems?: GardenItem[];
+  gardenTopDown?: boolean;
   loftPlacement?: LoftPlacement;
   loftAreaSqMeters?: number;
   hasLoftStair?: boolean;
@@ -1671,8 +1675,10 @@ export class HouseScene {
         const dz = pt.z - drag.startPt.z;
         const rawX = Math.round((drag.startX + dx) * 20) / 20;
         const rawZ = Math.round((drag.startZ + dz) * 20) / 20;
-        const clampedX = Math.max(-14, Math.min(14, rawX));
-        const clampedZ = Math.max(-14, Math.min(14, rawZ));
+        const shell = this.timberShell();
+        const plotBounds = clampHouseInPlot(this.currentConfig.gardenPlot, shell.widthM, shell.depthM);
+        const clampedX = Math.max(plotBounds.minLocalX + 0.35, Math.min(plotBounds.maxLocalX - 0.35, rawX));
+        const clampedZ = Math.max(plotBounds.minLocalZ + 0.35, Math.min(plotBounds.maxLocalZ - 0.35, rawZ));
         const snapY = this.gardenSurfaceY(clampedX, clampedZ);
         drag.group.position.set(clampedX, snapY, clampedZ);
         if (Math.abs(clampedX - drag.startX) > 0.01 || Math.abs(clampedZ - drag.startZ) > 0.01) {
@@ -2553,15 +2559,19 @@ export class HouseScene {
 
     const shell = this.timberShell();
     const surface = this.currentConfig.gardenGround ?? 'grid';
-    const groundMesh = buildGardenGroundMesh(surface, shell.widthM, shell.depthM);
-    if (groundMesh) {
-      groundMesh.position.x = shell.x;
-      groundMesh.position.z = shell.z;
-      this.gardenGroundGroup.add(groundMesh);
+    const plot = this.currentConfig.gardenPlot;
+    const items = this.currentConfig.gardenItems ?? [];
+    const showBorder =
+      surface !== 'grid'
+      || items.length > 0
+      || Boolean(plot && (plot.houseX !== 0 || plot.houseZ !== 0 || plot.widthM !== 16 || plot.depthM !== 14));
+    const plotGroup = buildGardenPlotGroup(surface, shell.widthM, shell.depthM, plot, showBorder);
+    if (plotGroup.children.length > 0) {
+      plotGroup.position.set(shell.x, 0, shell.z);
+      this.gardenGroundGroup.add(plotGroup);
     }
 
     const growthYears = this.currentConfig.gardenGrowthYears ?? 1;
-    const items = this.currentConfig.gardenItems ?? [];
     for (const item of items) {
       const model = buildGardenItemModel(item, growthYears);
       const y = this.gardenSurfaceY(item.x, item.z);
@@ -10279,13 +10289,26 @@ export class HouseScene {
     const configKeys = Object.keys(config);
     if (
       configKeys.length > 0
-      && configKeys.every((k) => k === 'gardenGround' || k === 'gardenGrowthYears' || k === 'gardenItems')
+      && configKeys.every(
+        (k) => k === 'gardenPlot' || k === 'gardenGround' || k === 'gardenGrowthYears' || k === 'gardenItems' || k === 'gardenTopDown'
+      )
     ) {
+      const prevTopDown = Boolean(this.currentConfig.gardenTopDown);
+      if (config.gardenPlot !== undefined) this.currentConfig.gardenPlot = config.gardenPlot;
       if (config.gardenGround !== undefined) this.currentConfig.gardenGround = config.gardenGround;
       if (config.gardenGrowthYears !== undefined) this.currentConfig.gardenGrowthYears = config.gardenGrowthYears;
       if (config.gardenItems !== undefined) this.currentConfig.gardenItems = config.gardenItems;
+      if (config.gardenTopDown !== undefined) this.currentConfig.gardenTopDown = config.gardenTopDown;
       if (!this.draggingGardenItem) {
         this.rebuildGarden();
+      }
+      if (this.currentConfig.gardenTopDown && this.outsideShell()) {
+        if (!prevTopDown || config.gardenPlot !== undefined) {
+          this.frameGardenTopDown();
+        }
+      } else if (prevTopDown && !this.currentConfig.gardenTopDown && this.outsideShell()) {
+        this.controls.maxDistance = 35;
+        this.resetView();
       }
       this.requestRender();
       return;
@@ -12239,6 +12262,24 @@ export class HouseScene {
   public reframeInterior() {
     this.followFrame = true;
     this.frameInterior();
+  }
+
+  /** Smoothly frame a bird's-eye top-down overview centered on the entire garden plot. */
+  public frameGardenTopDown() {
+    const shell = this.timberShell();
+    const clamped = clampHouseInPlot(this.currentConfig.gardenPlot, shell.widthM, shell.depthM);
+    const centerX = shell.x - clamped.houseX;
+    const centerZ = shell.z - clamped.houseZ;
+    const span = Math.max(clamped.widthM, clamped.depthM, shell.widthM + 4, shell.depthM + 4);
+    const height = Math.max(16, span * 1.42);
+    this.followFrame = false;
+    this.controls.maxDistance = Math.max(45, height * 1.8);
+    this.flyCamera(
+      new THREE.Vector3(centerX, height, centerZ + 0.05),
+      new THREE.Vector3(centerX, 0, centerZ),
+      3.5,
+      0.1
+    );
   }
 
   /** Return the camera to the marked outside view, or the starting frame of this view. */

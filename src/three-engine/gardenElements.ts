@@ -2,6 +2,87 @@ import * as THREE from 'three';
 
 export type GardenGroundSurface = 'grid' | 'lawn' | 'gravel' | 'stone';
 
+export interface GardenPlotConfig {
+  /** Total garden / plot width in metres (X axis). */
+  widthM: number;
+  /** Total garden / plot depth in metres (Z axis). */
+  depthM: number;
+  /** House center X offset inside the garden (negative = left, positive = right). */
+  houseX: number;
+  /** House center Z offset inside the garden (negative = back, positive = front). */
+  houseZ: number;
+}
+
+export const DEFAULT_GARDEN_PLOT: GardenPlotConfig = {
+  widthM: 16,
+  depthM: 14,
+  houseX: 0,
+  houseZ: 0
+};
+
+export interface ClampedHouseInPlot {
+  widthM: number;
+  depthM: number;
+  houseX: number;
+  houseZ: number;
+  /** Distance from house outer walls to each garden boundary in metres. */
+  leftM: number;
+  rightM: number;
+  backM: number;
+  frontM: number;
+  /** Min/max house-local coordinates that stay inside the garden boundary. */
+  minLocalX: number;
+  maxLocalX: number;
+  minLocalZ: number;
+  maxLocalZ: number;
+}
+
+/**
+ * Clamp garden plot size (at least 2 m wider/deeper than the house) and keep the
+ * house footprint inside the plot with at least 0.5 m setback from each boundary.
+ */
+export function clampHouseInPlot(
+  plot: Partial<GardenPlotConfig> | null | undefined,
+  houseWidthM: number,
+  houseDepthM: number
+): ClampedHouseInPlot {
+  const minW = Math.max(8, Math.ceil(houseWidthM + 2));
+  const minD = Math.max(8, Math.ceil(houseDepthM + 2));
+  const widthM = Math.round(
+    Math.min(40, Math.max(minW, Number.isFinite(plot?.widthM) ? Number(plot!.widthM) : DEFAULT_GARDEN_PLOT.widthM)) * 10
+  ) / 10;
+  const depthM = Math.round(
+    Math.min(40, Math.max(minD, Number.isFinite(plot?.depthM) ? Number(plot!.depthM) : DEFAULT_GARDEN_PLOT.depthM)) * 10
+  ) / 10;
+
+  const maxOffsetX = Math.max(0, widthM / 2 - houseWidthM / 2 - 0.5);
+  const maxOffsetZ = Math.max(0, depthM / 2 - houseDepthM / 2 - 0.5);
+  const rawX = Number.isFinite(plot?.houseX) ? Number(plot!.houseX) : 0;
+  const rawZ = Number.isFinite(plot?.houseZ) ? Number(plot!.houseZ) : 0;
+  const houseX = Math.round(Math.min(maxOffsetX, Math.max(-maxOffsetX, rawX)) * 10) / 10;
+  const houseZ = Math.round(Math.min(maxOffsetZ, Math.max(-maxOffsetZ, rawZ)) * 10) / 10;
+
+  const leftM = Math.max(0, Number((widthM / 2 + houseX - houseWidthM / 2).toFixed(1)));
+  const rightM = Math.max(0, Number((widthM / 2 - houseX - houseWidthM / 2).toFixed(1)));
+  const backM = Math.max(0, Number((depthM / 2 + houseZ - houseDepthM / 2).toFixed(1)));
+  const frontM = Math.max(0, Number((depthM / 2 - houseZ - houseDepthM / 2).toFixed(1)));
+
+  return {
+    widthM,
+    depthM,
+    houseX,
+    houseZ,
+    leftM,
+    rightM,
+    backM,
+    frontM,
+    minLocalX: -widthM / 2 - houseX,
+    maxLocalX: widthM / 2 - houseX,
+    minLocalZ: -depthM / 2 - houseZ,
+    maxLocalZ: depthM / 2 - houseZ
+  };
+}
+
 export type GardenItemType =
   | 'birch'
   | 'pine'
@@ -561,18 +642,18 @@ export function buildGardenItemModel(item: GardenItem, growthYears: number): THR
 
 /**
  * Build an optional ground plot surface (lawn, crushed gravel, or architectural stone)
- * around the house footprint. Returns null for 'grid' so the default grid remains visible.
+ * sized to the configured garden plot. Returns null for 'grid' so the default grid remains visible.
  */
 export function buildGardenGroundMesh(
   surface: GardenGroundSurface,
   houseWidthM: number,
-  houseDepthM: number
+  houseDepthM: number,
+  plot?: Partial<GardenPlotConfig> | null
 ): THREE.Mesh | null {
   if (surface === 'grid') return null;
 
-  const plotW = Math.max(18, houseWidthM + 12);
-  const plotD = Math.max(18, houseDepthM + 12);
-  const geo = new THREE.PlaneGeometry(plotW, plotD);
+  const clamped = clampHouseInPlot(plot, houseWidthM, houseDepthM);
+  const geo = new THREE.PlaneGeometry(clamped.widthM, clamped.depthM);
   geo.rotateX(-Math.PI / 2);
 
   let mat: THREE.MeshStandardMaterial;
@@ -597,8 +678,53 @@ export function buildGardenGroundMesh(
   }
 
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.y = -0.012;
+  mesh.position.set(-clamped.houseX, -0.012, -clamped.houseZ);
   mesh.receiveShadow = true;
   mesh.name = `garden_ground_${surface}`;
   return mesh;
+}
+
+/**
+ * Build the complete 3D garden plot (ground surface + crisp architectural property-line border)
+ * positioned so the house sits at (plot.houseX, plot.houseZ) inside the garden.
+ */
+export function buildGardenPlotGroup(
+  surface: GardenGroundSurface,
+  houseWidthM: number,
+  houseDepthM: number,
+  plot?: Partial<GardenPlotConfig> | null,
+  showBorder = true
+): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'garden_plot';
+  const clamped = clampHouseInPlot(plot, houseWidthM, houseDepthM);
+
+  const ground = buildGardenGroundMesh(surface, houseWidthM, houseDepthM, clamped);
+  if (ground) {
+    group.add(ground);
+  }
+
+  if (showBorder || surface !== 'grid') {
+    const borderMat = new THREE.LineBasicMaterial({
+      color: surface === 'lawn' ? '#3f5f32' : '#475569',
+      transparent: true,
+      opacity: 0.72
+    });
+    const hw = clamped.widthM / 2;
+    const hd = clamped.depthM / 2;
+    const pts = [
+      new THREE.Vector3(-hw, 0.015, -hd),
+      new THREE.Vector3(hw, 0.015, -hd),
+      new THREE.Vector3(hw, 0.015, hd),
+      new THREE.Vector3(-hw, 0.015, hd),
+      new THREE.Vector3(-hw, 0.015, -hd)
+    ];
+    const borderGeo = new THREE.BufferGeometry().setFromPoints(pts);
+    const border = new THREE.Line(borderGeo, borderMat);
+    border.position.set(-clamped.houseX, 0, -clamped.houseZ);
+    border.name = 'garden_plot_border';
+    group.add(border);
+  }
+
+  return group;
 }

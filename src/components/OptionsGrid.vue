@@ -3317,9 +3317,213 @@
     <!-- GARDEN & PLANTS -->
     <template v-else-if="store.selectedCategory === 'garden'">
       <section class="space-y-4">
-        <div>
-          <p class="text-xs font-bold text-slate-900"><Cms k="garden.title" /></p>
-          <p class="mt-0.5 text-[11px] text-slate-500"><Cms k="garden.subtitle" /></p>
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <p class="text-xs font-bold text-slate-900"><Cms k="garden.title" /></p>
+            <p class="mt-0.5 text-[11px] text-slate-500"><Cms k="garden.subtitle" /></p>
+          </div>
+        </div>
+
+        <!-- 3D / Bird's-eye Top-Down view switch -->
+        <div class="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-200 bg-slate-100 p-1">
+          <button
+            id="garden-view-3d"
+            type="button"
+            :aria-pressed="!store.gardenTopDown"
+            class="flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-bold transition-all"
+            :class="
+              !store.gardenTopDown
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            "
+            @click="store.setGardenTopDown(false)"
+          >
+            <Cms k="garden.view3d" />
+          </button>
+          <button
+            id="garden-view-topdown"
+            type="button"
+            :aria-pressed="store.gardenTopDown"
+            class="flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-bold transition-all"
+            :class="
+              store.gardenTopDown
+                ? 'bg-emerald-800 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            "
+            @click="store.setGardenTopDown(true)"
+          >
+            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="2" />
+              <rect x="8" y="8" width="8" height="8" rx="1" />
+            </svg>
+            <Cms k="garden.viewTopDown" />
+          </button>
+        </div>
+
+        <!-- 1. Garden / Plot Size -->
+        <div class="rounded-xl border border-slate-200 bg-white p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+              <Cms k="garden.plotSizeTitle" />
+            </p>
+            <span class="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-800 tabular-nums">
+              {{ t('garden.plotArea', { area: Math.round(gardenPlotMetrics.widthM * gardenPlotMetrics.depthM) }) }}
+            </span>
+          </div>
+          <div class="grid grid-cols-4 gap-1.5">
+            <button
+              v-for="preset in gardenPlotPresets"
+              :key="`${preset.w}x${preset.d}`"
+              type="button"
+              class="rounded-lg border px-1.5 py-1.5 text-[11px] font-semibold tabular-nums transition-all"
+              :class="
+                Math.abs(gardenPlotMetrics.widthM - preset.w) < 0.2 && Math.abs(gardenPlotMetrics.depthM - preset.d) < 0.2
+                  ? 'border-emerald-800 bg-emerald-800 text-white shadow-sm'
+                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
+              "
+              @click="store.setGardenPlotSize(preset.w, preset.d)"
+            >
+              {{ preset.w }}×{{ preset.d }} m
+            </button>
+          </div>
+          <div class="grid grid-cols-2 gap-3 pt-0.5">
+            <label class="space-y-1">
+              <span class="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                <span><Cms k="garden.plotWidth" /></span>
+                <span class="tabular-nums text-slate-900">{{ gardenPlotMetrics.widthM.toFixed(0) }} m</span>
+              </span>
+              <input
+                id="garden-plot-width"
+                type="range"
+                :min="gardenMinWidthM"
+                max="40"
+                step="1"
+                :value="gardenPlotMetrics.widthM"
+                class="w-full accent-emerald-800 cursor-pointer"
+                @input="store.setGardenPlotSize(Number(($event.target as HTMLInputElement).value), gardenPlotMetrics.depthM)"
+              />
+            </label>
+            <label class="space-y-1">
+              <span class="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                <span><Cms k="garden.plotDepth" /></span>
+                <span class="tabular-nums text-slate-900">{{ gardenPlotMetrics.depthM.toFixed(0) }} m</span>
+              </span>
+              <input
+                id="garden-plot-depth"
+                type="range"
+                :min="gardenMinDepthM"
+                max="40"
+                step="1"
+                :value="gardenPlotMetrics.depthM"
+                class="w-full accent-emerald-800 cursor-pointer"
+                @input="store.setGardenPlotSize(gardenPlotMetrics.widthM, Number(($event.target as HTMLInputElement).value))"
+              />
+            </label>
+          </div>
+        </div>
+
+        <!-- 2. Place House in Garden (interactive top-down plot map + presets + sliders) -->
+        <div class="rounded-xl border border-slate-200 bg-white p-3 space-y-2.5">
+          <p class="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+            <Cms k="garden.housePlaceTitle" />
+          </p>
+          <p class="text-[11px] text-slate-500"><Cms k="garden.housePlaceHint" /></p>
+
+          <!-- Interactive clickable 2D plot preview -->
+          <div
+            id="garden-plot-map"
+            class="relative mx-auto w-full max-w-[230px] cursor-crosshair overflow-hidden rounded-lg border-2 border-emerald-900/35 select-none"
+            :style="{
+              aspectRatio: `${gardenPlotMetrics.widthM} / ${gardenPlotMetrics.depthM}`,
+              maxHeight: '148px',
+              backgroundColor: store.gardenGround === 'gravel' ? '#d8d2c6' : store.gardenGround === 'stone' ? '#cbd0d4' : '#8cb06c'
+            }"
+            @click="onPlotMapClick"
+          >
+            <!-- House footprint inside garden -->
+            <div
+              class="pointer-events-none absolute flex items-center justify-center rounded border-2 border-slate-900 bg-white/95 text-[9px] font-extrabold text-slate-800 shadow-sm transition-all duration-150"
+              :style="gardenHouseBoxStyle"
+            >
+              <span>{{ (store.dimensions.width / 1000).toFixed(1) }}×{{ (store.dimensions.depth / 1000).toFixed(1) }}</span>
+            </div>
+          </div>
+
+          <!-- Boundary distance readouts -->
+          <div class="grid grid-cols-4 gap-1 text-center text-[10px] font-semibold text-slate-600 tabular-nums">
+            <span class="rounded bg-slate-100 py-0.5">{{ t('garden.distLeft', { m: gardenPlotMetrics.leftM.toFixed(1) }) }}</span>
+            <span class="rounded bg-slate-100 py-0.5">{{ t('garden.distRight', { m: gardenPlotMetrics.rightM.toFixed(1) }) }}</span>
+            <span class="rounded bg-slate-100 py-0.5">{{ t('garden.distBack', { m: gardenPlotMetrics.backM.toFixed(1) }) }}</span>
+            <span class="rounded bg-slate-100 py-0.5">{{ t('garden.distFront', { m: gardenPlotMetrics.frontM.toFixed(1) }) }}</span>
+          </div>
+
+          <!-- Quick placement presets -->
+          <div class="grid grid-cols-4 gap-1">
+            <button
+              type="button"
+              class="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1 text-[10px] font-semibold text-slate-700 hover:border-emerald-700 hover:text-emerald-800"
+              @click="store.placeHouseInGardenPreset('center')"
+            >
+              <Cms k="garden.presetCenter" />
+            </button>
+            <button
+              type="button"
+              class="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1 text-[10px] font-semibold text-slate-700 hover:border-emerald-700 hover:text-emerald-800"
+              @click="store.placeHouseInGardenPreset('back-center')"
+            >
+              <Cms k="garden.presetBack" />
+            </button>
+            <button
+              type="button"
+              class="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1 text-[10px] font-semibold text-slate-700 hover:border-emerald-700 hover:text-emerald-800"
+              @click="store.placeHouseInGardenPreset('back-left')"
+            >
+              <Cms k="garden.presetBackLeft" />
+            </button>
+            <button
+              type="button"
+              class="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1 text-[10px] font-semibold text-slate-700 hover:border-emerald-700 hover:text-emerald-800"
+              @click="store.placeHouseInGardenPreset('back-right')"
+            >
+              <Cms k="garden.presetBackRight" />
+            </button>
+          </div>
+
+          <!-- Fine X/Z sliders -->
+          <div class="grid grid-cols-2 gap-3">
+            <label class="space-y-1">
+              <span class="flex items-center justify-between text-[10px] font-semibold text-slate-600">
+                <span><Cms k="garden.leftRight" /></span>
+                <span class="tabular-nums">{{ gardenPlotMetrics.houseX.toFixed(1) }} m</span>
+              </span>
+              <input
+                id="garden-house-x"
+                type="range"
+                :min="-gardenMaxHouseOffsetX"
+                :max="gardenMaxHouseOffsetX"
+                step="0.2"
+                :value="gardenPlotMetrics.houseX"
+                class="w-full accent-emerald-800 cursor-pointer"
+                @input="store.setGardenHousePosition(Number(($event.target as HTMLInputElement).value), gardenPlotMetrics.houseZ)"
+              />
+            </label>
+            <label class="space-y-1">
+              <span class="flex items-center justify-between text-[10px] font-semibold text-slate-600">
+                <span><Cms k="garden.backFront" /></span>
+                <span class="tabular-nums">{{ gardenPlotMetrics.houseZ.toFixed(1) }} m</span>
+              </span>
+              <input
+                id="garden-house-z"
+                type="range"
+                :min="-gardenMaxHouseOffsetZ"
+                :max="gardenMaxHouseOffsetZ"
+                step="0.2"
+                :value="gardenPlotMetrics.houseZ"
+                class="w-full accent-emerald-800 cursor-pointer"
+                @input="store.setGardenHousePosition(gardenPlotMetrics.houseX, Number(($event.target as HTMLInputElement).value))"
+              />
+            </label>
+          </div>
         </div>
 
         <!-- Ground surface selector -->
@@ -3511,6 +3715,7 @@ import CmsImage from './CmsImage.vue';
 import InteriorOptionsPanel from './options/InteriorOptionsPanel.vue';
 import {
   GARDEN_CATALOG,
+  clampHouseInPlot,
   gardenGrowthMetrics,
   type GardenGroundSurface
 } from '../three-engine/gardenElements';
@@ -3600,6 +3805,59 @@ const gardenGroundOptions: { id: GardenGroundSurface; labelKey: string; swatch: 
   { id: 'gravel', labelKey: 'garden.groundGravel', swatch: '#c9c2b6' },
   { id: 'stone', labelKey: 'garden.groundStone', swatch: '#b7b9bc' }
 ];
+
+const gardenPlotPresets = [
+  { w: 12, d: 10 },
+  { w: 16, d: 14 },
+  { w: 20, d: 16 },
+  { w: 25, d: 20 }
+];
+
+const gardenMinWidthM = computed(() => Math.max(8, Math.ceil((store.dimensions.width || 6000) / 1000 + 2)));
+const gardenMinDepthM = computed(() => Math.max(8, Math.ceil((store.dimensions.depth || 5000) / 1000 + 2)));
+
+const gardenPlotMetrics = computed(() =>
+  clampHouseInPlot(
+    store.gardenPlot,
+    (store.dimensions.width || 6000) / 1000,
+    (store.dimensions.depth || 5000) / 1000
+  )
+);
+
+const gardenMaxHouseOffsetX = computed(() =>
+  Math.max(0, Number((gardenPlotMetrics.value.widthM / 2 - (store.dimensions.width || 6000) / 2000 - 0.5).toFixed(1)))
+);
+
+const gardenMaxHouseOffsetZ = computed(() =>
+  Math.max(0, Number((gardenPlotMetrics.value.depthM / 2 - (store.dimensions.depth || 5000) / 2000 - 0.5).toFixed(1)))
+);
+
+const gardenHouseBoxStyle = computed(() => {
+  const m = gardenPlotMetrics.value;
+  const hw = (store.dimensions.width || 6000) / 1000;
+  const hd = (store.dimensions.depth || 5000) / 1000;
+  const leftPct = ((m.widthM / 2 + m.houseX - hw / 2) / m.widthM) * 100;
+  const topPct = ((m.depthM / 2 + m.houseZ - hd / 2) / m.depthM) * 100;
+  const widthPct = (hw / m.widthM) * 100;
+  const heightPct = (hd / m.depthM) * 100;
+  return {
+    left: `${leftPct}%`,
+    top: `${topPct}%`,
+    width: `${widthPct}%`,
+    height: `${heightPct}%`
+  };
+});
+
+function onPlotMapClick(e: MouseEvent) {
+  const el = e.currentTarget as HTMLElement | null;
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+  const fracX = (e.clientX - rect.left) / rect.width - 0.5;
+  const fracZ = (e.clientY - rect.top) / rect.height - 0.5;
+  const m = gardenPlotMetrics.value;
+  store.setGardenHousePosition(fracX * m.widthM, fracZ * m.depthM);
+}
 import CustomPaint from './CustomPaint.vue';
 import { paintTitle, readableInk } from '../color/paint';
 import { searchAction, searchRequest } from '../search/run';
