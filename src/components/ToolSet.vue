@@ -390,6 +390,24 @@
       <div class="mx-1 hidden h-px bg-slate-100 min-[1180px]:block"></div>
       </template>
 
+      <button
+        v-if="store.isFullscreen"
+        id="btn-tool-walkthrough-fullscreen"
+        type="button"
+        class="group relative flex h-12 w-12 items-center justify-center rounded-xl text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900"
+        :aria-label="t('header.walkthrough')"
+        @click="store.triggerDoorWalkthrough()"
+      >
+        <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M13 4h3a2 2 0 0 1 2 2v14" />
+          <path d="M2 20h3" />
+          <path d="M13 20h9" />
+          <path d="M10 12v.01" />
+          <path d="M13 4.562v16.157a1 1 0 0 1-1.242.97L5 20V5.562a2 2 0 0 1 1.515-1.94l4-1A2 2 0 0 1 13 4.561Z" />
+        </svg>
+        <span class="tool-tip"><Cms k="header.walkthrough" /></span>
+      </button>
+
       <div ref="viewBox" class="relative">
         <div
           id="view-tools"

@@ -489,6 +489,7 @@ export class HouseScene {
   } | null = null;
   private handClickDown: { x: number; y: number; pointerId: number } | null = null;
   private panelClickDown: { x: number; y: number; pointerId: number; slotId: string; hit: THREE.Mesh } | null = null;
+  private fullscreenDoorClickDown: { x: number; y: number; pointerId: number; slotId: string } | null = null;
   private draggingRoom: {
     roomId: string;
     pointerId: number;
@@ -1656,7 +1657,10 @@ export class HouseScene {
     }
     this.updateWalkMarker(null);
     if (this.currentConfig.isFullscreen) {
-      this.container.style.cursor = 'default';
+      const doorSlot = this.doorSlotAt(e.clientX, e.clientY);
+      const cursor = doorSlot ? 'pointer' : 'default';
+      this.container.style.cursor = cursor;
+      this.renderer.domElement.style.cursor = cursor;
       this.updateHoverBox(null);
       this.onPanelHover?.(null, 0, 0);
       this.updateRoomPreview(null);
@@ -1932,6 +1936,15 @@ export class HouseScene {
       }
       return;
     }
+    if (this.fullscreenDoorClickDown?.pointerId === e.pointerId) {
+      const down = this.fullscreenDoorClickDown;
+      this.fullscreenDoorClickDown = null;
+      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6
+        && this.doorSlotAt(e.clientX, e.clientY) === down.slotId) {
+        this.startDoorWalkthrough(down.slotId);
+      }
+      return;
+    }
     if (this.panelClickDown?.pointerId === e.pointerId) {
       const down = this.panelClickDown;
       this.panelClickDown = null;
@@ -2067,6 +2080,7 @@ export class HouseScene {
   private cancelActiveDrag = () => {
     this.handClickDown = null;
     this.panelClickDown = null;
+    this.fullscreenDoorClickDown = null;
     if (this.draggingFixture) {
       const drag = this.draggingFixture;
       const delta = new THREE.Vector3(
@@ -2190,7 +2204,13 @@ export class HouseScene {
       this.walkClickDown = { x: e.clientX, y: e.clientY };
       return;
     }
-    if (this.currentConfig.isFullscreen) return;
+    if (this.currentConfig.isFullscreen) {
+      const slotId = this.doorSlotAt(e.clientX, e.clientY);
+      if (slotId) {
+        this.fullscreenDoorClickDown = { x: e.clientX, y: e.clientY, pointerId: e.pointerId, slotId };
+      }
+      return;
+    }
 
     if (!this.outsideShell() && !this.groundLocked() && this.currentConfig.interactionMode === 'draw_wall') {
       const pt = this.housePointAt(e.clientX, e.clientY);
@@ -2551,6 +2571,7 @@ export class HouseScene {
     });
     this.container.addEventListener('pointercancel', (e) => {
       if (this.panelClickDown?.pointerId === e.pointerId) this.panelClickDown = null;
+      if (this.fullscreenDoorClickDown?.pointerId === e.pointerId) this.fullscreenDoorClickDown = null;
       if (this.handClickDown?.pointerId === e.pointerId) {
         this.handClickDown = null;
         this.container.style.cursor = 'grab';

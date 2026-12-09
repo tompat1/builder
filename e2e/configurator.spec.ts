@@ -82,6 +82,20 @@ test.describe("3D Modular House Configurator", () => {
     await expect(moodBtn).toHaveAttribute("aria-pressed", "false");
   });
 
+  test("starts and exits the walkthrough from fullscreen", async ({ page, isMobile }) => {
+    test.skip(isMobile, "The fullscreen toolbar is desktop-only");
+    const moodClose = page.locator("#btn-mood-close");
+    if (await moodClose.isVisible()) await moodClose.click();
+
+    await page.locator("#btn-tool-fullscreen").click();
+    const walkthroughButton = page.locator("#btn-tool-walkthrough-fullscreen");
+    await expect(walkthroughButton).toBeVisible();
+    await walkthroughButton.click();
+    await expect(page.locator("#door-walkthrough-hud")).toBeVisible();
+    await page.locator("#btn-walkthrough-exit").click();
+    await expect(walkthroughButton).toBeVisible();
+  });
+
   test("opens AI concierge from the toolbar instead of the configuration panel", async ({ page }) => {
     const conciergeButton = page.locator("#btn-tool-ai-concierge");
     const conciergePanel = page.locator("#ai-concierge-panel");
