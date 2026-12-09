@@ -93,6 +93,7 @@ test.describe("3D Modular House Configurator", () => {
     const moodClose = page.locator("#btn-mood-close");
     if (await moodClose.isVisible()) await moodClose.click();
 
+    await page.locator("#btn-tool-cursor-mode").click();
     await page.locator("#btn-tool-fullscreen").click();
     const walkthroughButton = page.locator("#btn-tool-walkthrough-fullscreen");
     await expect(walkthroughButton).toBeVisible();
@@ -100,6 +101,7 @@ test.describe("3D Modular House Configurator", () => {
     await expect(page.locator("#door-walkthrough-hud")).toBeVisible();
     await page.locator("#btn-walkthrough-exit").click();
     await expect(walkthroughButton).toBeVisible();
+    await expect(page.locator("#btn-tool-cursor-mode")).toHaveAttribute("aria-pressed", "true");
   });
 
   test("opens AI concierge from the toolbar instead of the configuration panel", async ({ page }) => {

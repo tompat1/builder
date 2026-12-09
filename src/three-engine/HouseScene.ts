@@ -1584,8 +1584,9 @@ export class HouseScene {
     }
     if (this.currentConfig.cameraNavMode === 'pan' && this.currentConfig.interactionMode === 'default'
       && !this.walkthrough?.active && !this.measuring && !this.painting && !this.currentConfig.framingWalkthrough) {
-      this.container.style.cursor = 'grab';
-      this.renderer.domElement.style.cursor = 'grab';
+      const cursor = this.currentConfig.isFullscreen && this.doorSlotAt(e.clientX, e.clientY) ? 'pointer' : 'grab';
+      this.container.style.cursor = cursor;
+      this.renderer.domElement.style.cursor = cursor;
       return;
     }
     if (this.draggingFixture) {
@@ -2137,6 +2138,11 @@ export class HouseScene {
     }
     if (this.currentConfig.cameraNavMode === 'pan' && this.currentConfig.interactionMode === 'default'
       && !this.walkthrough?.active && !this.painting && !this.currentConfig.framingWalkthrough) {
+      const doorSlot = this.currentConfig.isFullscreen ? this.doorSlotAt(e.clientX, e.clientY) : null;
+      if (doorSlot) {
+        this.fullscreenDoorClickDown = { x: e.clientX, y: e.clientY, pointerId: e.pointerId, slotId: doorSlot };
+        return;
+      }
       if (e.pointerType === 'touch' && !e.isPrimary) {
         this.handClickDown = null;
         return;
@@ -12732,6 +12738,8 @@ export class HouseScene {
 
     this.walkFlight = null;
     this.walkClickDown = null;
+    this.controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
+    this.controls.touches.ONE = THREE.TOUCH.ROTATE;
     this.updateWalkMarker(null);
     this.dimensionsGroup.visible = false;
     this.roofGroup.visible = true;
@@ -12846,6 +12854,7 @@ export class HouseScene {
     this.publishInteriorDimensions();
     this.placeSun();
     this.walkthrough = null;
+    this.applyCameraNavMode();
     this.walkthroughFurniture.visible = Boolean(this.currentConfig.stageWalkthroughHome);
     this.navKeys.clear();
     for (const entry of this.saunaDoors.values()) {
