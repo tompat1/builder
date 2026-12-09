@@ -8901,6 +8901,24 @@ export class HouseScene {
         sectionGroup.add(floorMesh);
       };
 
+      // First uncut full-length joist outside the stair opening so stairwell headers frame
+      // flush into a continuous loft joist instead of terminating in mid-air.
+      const trimmerX = (() => {
+        if (!opening) return openingInnerX;
+        let best = isLeftSection ? startX : startX + sectionW;
+        for (let j = 0; j < joistCount; j++) {
+          const jx = startX + j * joistSpacing;
+          if (isLeftSection) {
+            if (jx <= openingInnerX && jx > best) best = jx;
+          } else {
+            if (jx >= openingInnerX && jx < best) best = jx;
+          }
+        }
+        return best;
+      })();
+      const headerWidth = opening ? Math.abs(edgeX - trimmerX) : 0;
+      const headerCenterX = (edgeX + trimmerX) / 2;
+
       if (opening && stairMiddle) {
         const halfRemain = (loftD - opening.depth) / 2;
         for (const sign of [-1, 1] as const) {
@@ -8918,11 +8936,11 @@ export class HouseScene {
         addFloorPanel(sideWidth, opening.depth, sideX, 0);
         for (const sign of [-1, 1] as const) {
           const header = new THREE.Mesh(
-            new THREE.BoxGeometry(opening.width, joistH, joistW * 1.5),
+            new THREE.BoxGeometry(headerWidth, joistH, joistW * 1.5),
             timberMat
           );
           header.position.set(
-            (edgeX + openingInnerX) / 2,
+            headerCenterX,
             loftElev - joistH / 2,
             sign * (opening.depth / 2)
           );
@@ -8949,13 +8967,13 @@ export class HouseScene {
           stairEndSign * (loftD / 2 - opening.depth / 2)
         );
 
-        // Header beam closes the cut joists at the back edge of the stairwell.
+        // Header beam closes the cut joists and connects flush into the first uncut loft joist.
         const header = new THREE.Mesh(
-          new THREE.BoxGeometry(opening.width, joistH, joistW * 1.5),
+          new THREE.BoxGeometry(headerWidth, joistH, joistW * 1.5),
           timberMat
         );
         header.position.set(
-          (edgeX + openingInnerX) / 2,
+          headerCenterX,
           loftElev - joistH / 2,
           stairEndSign * (loftD / 2 - opening.depth)
         );
@@ -10621,8 +10639,8 @@ export class HouseScene {
       const rd = Number(room.userData.d);
       const rx = room.position.x;
       const rz = room.position.z;
-      const halfDoor = 0.52; // 0.80 m door + 0.12 m jamb/swing clearance each side
-      const proj = 0.95;
+      const halfDoor = 0.42; // 0.80 m door opening + 0.02 m jamb clearance each side
+      const proj = 0.45;
       if (dSide === 'front') {
         roomDoorClearances.push({ minX: rx - halfDoor, maxX: rx + halfDoor, minZ: rz + rd / 2 - 0.1, maxZ: rz + rd / 2 + proj });
       } else if (dSide === 'back') {

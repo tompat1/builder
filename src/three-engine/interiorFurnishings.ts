@@ -390,12 +390,12 @@ export function underStairStorageModel(
   // Sloped under-stair section starts once clearance reaches ~0.28 m so there is no bare protruding plinth.
   const lowOffset = Math.min(safeRun * 0.22, 0.36);
   const usableRun = Math.max(0.75, safeRun - lowOffset);
-  const bayCount = usableRun >= 2.1 ? 4 : 3;
+  const bayCount = usableRun >= 1.55 ? 4 : 3;
   const bayW = usableRun / bayCount;
 
   // High-end extension under the loft landing all the way flush to the adjacent bathroom/room wall
   const safeExt = Math.max(0, tailExtensionM);
-  const extBays = safeExt >= 0.9 ? 2 : safeExt >= 0.32 ? 1 : 0;
+  const extBays = safeExt >= 0.9 ? 2 : safeExt >= 0.24 ? 1 : 0;
   const extBayW = extBays > 0 ? safeExt / extBays : 0;
   const tallH = Math.max(1.45, (ceilingUnderLoftM ?? riseM) - plinthH - 0.06);
 
