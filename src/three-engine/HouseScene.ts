@@ -9043,6 +9043,31 @@ export class HouseScene {
             addRailSegment(kept.min, kept.max);
           }
         }
+        // Continue the loft safety railing tightly along the side edge(s) of the stair opening
+        // right up to the top step entrance so nobody can step sideways into the stairwell.
+        if (opening && opening.width > 0.15) {
+          const innerX = startX < edgeX ? edgeX - opening.width : edgeX + opening.width;
+          const returnLen = Math.abs(innerX - edgeX);
+          const returnMidX = (edgeX + innerX) / 2;
+          const addReturnRail = (rz: number) => {
+            const topRail = new THREE.Mesh(new THREE.BoxGeometry(returnLen, 0.04, 0.05), timberMat);
+            topRail.position.set(returnMidX, loftElev + railH, rz);
+            studs.add(topRail);
+            const balusterCount = Math.max(1, Math.floor(returnLen / 0.12));
+            for (let b = 0; b <= balusterCount; b++) {
+              const bx = Math.min(edgeX, innerX) + (returnLen / balusterCount) * b;
+              const baluster = new THREE.Mesh(new THREE.BoxGeometry(0.025, railH, 0.025), timberMat);
+              baluster.position.set(bx, loftElev + railH / 2, rz);
+              studs.add(baluster);
+            }
+          };
+          if (stairMiddle) {
+            addReturnRail(-opening.depth / 2);
+            addReturnRail(opening.depth / 2);
+          } else {
+            addReturnRail(stairEndSign * (loftD / 2 - opening.depth));
+          }
+        }
         sectionGroup.add(studs);
       }
 
@@ -9266,37 +9291,91 @@ export class HouseScene {
       stairGroup.add(stringer);
     }
 
-    // Omit the coplanar loft landing tread — the loft floor is the landing.
+    // Closed treads + solid vertical risers (sättsteg) + underside soffit so the stair is never see-through.
     const risers = loftStairTreads(rise) + 1;
+    const stepRise = rise / risers;
+    const stepRun = (flight.xTop - flight.xBottom) / risers;
+    const climbDir = Math.sign(stepRun) || 1;
     const treadW = flight.width - stringerThick * 2;
+    const treadDepth = Math.max(0.22, Math.abs(stepRun) + 0.03);
+    const riserMat = new THREE.MeshStandardMaterial({
+      color: '#e8dec9',
+      roughness: 0.65,
+      metalness: 0.01
+    });
     for (let step = 1; step < risers; step++) {
       const fraction = step / risers;
+      const treadX = flight.xBottom + (flight.xTop - flight.xBottom) * fraction;
+      const treadY = flight.yBottom + rise * fraction;
       const tread = new THREE.Mesh(
-        new THREE.BoxGeometry(0.22, LOFT_FLOORBOARD, treadW),
+        new THREE.BoxGeometry(treadDepth, LOFT_FLOORBOARD, treadW),
         pineMat
       );
-      tread.position.set(
-        flight.xBottom + (flight.xTop - flight.xBottom) * fraction,
-        flight.yBottom + rise * fraction - LOFT_FLOORBOARD / 2,
+      tread.position.set(treadX, treadY - LOFT_FLOORBOARD / 2, flight.z);
+      tread.castShadow = true;
+      tread.receiveShadow = true;
+      stairGroup.add(tread);
+
+      // Vertical riser board closing the gap below this tread
+      const riser = new THREE.Mesh(
+        new THREE.BoxGeometry(0.022, stepRise, treadW),
+        riserMat
+      );
+      riser.position.set(
+        treadX - climbDir * (treadDepth / 2 - 0.014),
+        treadY - stepRise / 2 - LOFT_FLOORBOARD / 2,
         flight.z
       );
-      tread.castShadow = true;
-      stairGroup.add(tread);
+      riser.castShadow = true;
+      riser.receiveShadow = true;
+      stairGroup.add(riser);
     }
+    // Top riser closing the gap between the last tread and the loft landing deck
+    const topRiser = new THREE.Mesh(new THREE.BoxGeometry(0.022, stepRise, treadW), riserMat);
+    topRiser.position.set(
+      flight.xTop - climbDir * (Math.abs(stepRun) / 2),
+      flight.yTop - stepRise / 2,
+      flight.z
+    );
+    topRiser.castShadow = true;
+    topRiser.receiveShadow = true;
+    stairGroup.add(topRiser);
 
-    const railZ = flight.z - plan.endSign * (flight.width / 2 + 0.03);
-    const handrail = new THREE.Mesh(new THREE.BoxGeometry(stringerLen, 0.04, 0.04), pineMat);
-    handrail.position.set(midX, midY + 0.9, railZ);
+    // Solid underside soffit panel between the stringers
+    const soffit = new THREE.Mesh(new THREE.BoxGeometry(stringerLen, 0.024, treadW + 0.02), riserMat);
+    soffit.position.set(midX, midY - stringerWidth * 0.36, flight.z);
+    soffit.rotation.z = stairAngle;
+    soffit.receiveShadow = true;
+    stairGroup.add(soffit);
+
+    // Wall-mounted matte-black handrail (replaces freestanding open-side railing)
+    const wallRailMat = new THREE.MeshStandardMaterial({
+      color: '#1e2226',
+      roughness: 0.38,
+      metalness: 0.45
+    });
+    const wallSide = plan.endSign;
+    const wallRailZ = flight.z + wallSide * (flight.width / 2 - 0.045);
+    const railLen = stringerLen * 0.9;
+    const handrail = new THREE.Mesh(new THREE.BoxGeometry(railLen, 0.032, 0.032), wallRailMat);
+    handrail.position.set(midX, midY + 0.9, wallRailZ);
     handrail.rotation.z = stairAngle;
+    handrail.castShadow = true;
     stairGroup.add(handrail);
 
-    const postGeo = new THREE.BoxGeometry(0.03, 0.9, 0.03);
-    for (const end of [0, 1]) {
-      const post = new THREE.Mesh(postGeo, pineMat);
-      const x = flight.xBottom + (flight.xTop - flight.xBottom) * end;
-      const y = flight.yBottom + rise * end;
-      post.position.set(x, y + 0.45, railZ);
-      stairGroup.add(post);
+    // Short horizontal return on the wall at the top of the stair (matching Nordic reference)
+    const topReturnLen = 0.44;
+    const topReturn = new THREE.Mesh(new THREE.BoxGeometry(topReturnLen, 0.032, 0.032), wallRailMat);
+    topReturn.position.set(flight.xTop + climbDir * (topReturnLen / 2 - 0.02), flight.yTop + 0.9, wallRailZ);
+    stairGroup.add(topReturn);
+
+    // Wall standoff brackets anchoring the black handrail to the adjacent wall
+    for (const frac of [0.16, 0.5, 0.84]) {
+      const bx = flight.xBottom + (flight.xTop - flight.xBottom) * frac;
+      const by = flight.yBottom + rise * frac + 0.9;
+      const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.022, 0.06), wallRailMat);
+      bracket.position.set(bx, by, wallRailZ + wallSide * 0.03);
+      stairGroup.add(bracket);
     }
 
     stairGroup.userData.type = 'staircase';
