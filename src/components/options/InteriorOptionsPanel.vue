@@ -306,6 +306,55 @@
         </div>
       </div>
 
+      <div class="mt-4 space-y-2 border-t border-slate-200 pt-4">
+        <h4 class="text-xs font-bold uppercase tracking-wider text-slate-800"><Cms k="interior.hearthTitle" fallback="Skorsten & kamin" /></h4>
+        <p class="text-[11px] leading-relaxed text-slate-500"><Cms k="interior.hearthHint" fallback="Placera den befintliga skorstenen i planritningen, lägg till en kamin och dra dem till rätt plats." /></p>
+        <div class="grid grid-cols-2 gap-2">
+          <button
+            id="interior-add-chimney-stack"
+            type="button"
+            class="rounded-lg border border-slate-300 bg-white p-2 text-left text-xs font-bold text-slate-700 hover:border-emerald-700 hover:text-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"
+            :disabled="store.hearthItems.some((item) => item.type === 'chimney_stack')"
+            @click="store.addHearthItem('chimney_stack')"
+          >
+            <Cms k="interior.chimneyStack" fallback="Befintlig skorsten" />
+          </button>
+          <button
+            id="interior-add-wood-burner"
+            type="button"
+            class="rounded-lg border border-slate-300 bg-white p-2 text-left text-xs font-bold text-slate-700 hover:border-emerald-700 hover:text-emerald-900"
+            @click="store.addHearthItem('wood_burner')"
+          >
+            <Cms k="interior.woodBurner" fallback="Braskamin" />
+          </button>
+        </div>
+        <div
+          v-for="item in store.hearthItems"
+          :key="item.id"
+          class="space-y-2 rounded-lg border p-2"
+          :class="store.selectedHearthItemId === item.id ? 'border-emerald-700 bg-emerald-50/50' : 'border-slate-200 bg-white'"
+          @click="store.selectHearthItem(item.id)"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-slate-800">{{ t(item.type === 'chimney_stack' ? 'interior.chimneyStack' : 'interior.woodBurner') }}</span>
+            <div class="flex shrink-0 gap-1">
+              <button type="button" class="rounded border border-slate-200 px-2 py-1 text-[10px] font-semibold text-slate-700" @click.stop="store.rotateHearthItem(item.id)">{{ t('garden.rotate') }} 45°</button>
+              <button type="button" class="rounded border border-rose-200 px-2 py-1 text-[10px] font-semibold text-rose-700" @click.stop="store.removeHearthItem(item.id)">{{ t('garden.remove') }}</button>
+            </div>
+          </div>
+          <div v-if="item.type === 'chimney_stack'" class="grid grid-cols-2 gap-2" @click.stop>
+            <label class="text-[10px] font-medium text-slate-600">
+              {{ t('interior.width') }} (m)
+              <input :id="`hearth-width-${item.id}`" type="number" min="0.4" max="1.2" step="0.05" class="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs" :value="item.widthM ?? 0.65" @change="store.resizeChimneyStack(item.id, Number(($event.target as HTMLInputElement).value), item.depthM ?? 0.65)" />
+            </label>
+            <label class="text-[10px] font-medium text-slate-600">
+              {{ t('interior.depth') }} (m)
+              <input :id="`hearth-depth-${item.id}`" type="number" min="0.4" max="1.2" step="0.05" class="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs" :value="item.depthM ?? 0.65" @change="store.resizeChimneyStack(item.id, item.widthM ?? 0.65, Number(($event.target as HTMLInputElement).value))" />
+            </label>
+          </div>
+        </div>
+      </div>
+
       <div class="pt-2">
         <h4 class="text-xs font-bold text-slate-800 uppercase tracking-wider mb-2"><Cms k="interior.manual" fallback="Manuella Verktyg" /></h4>
         <div class="grid grid-cols-2 gap-2">

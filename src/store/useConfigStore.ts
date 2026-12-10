@@ -96,6 +96,14 @@ import {
 } from '../outside/houseLights';
 import { acceptPlacedRooms, type PlacedRoom } from '../three-engine/roomWalls';
 import {
+  acceptHearthItems,
+  CHIMNEY_SIZE_LIMITS,
+  HEARTH_ITEM_TYPES,
+  rotatedHearthFootprint,
+  type HearthItem,
+  type HearthItemType
+} from '../three-engine/hearthItems';
+import {
   acceptTerraces,
   TERRACE_DEPTHS,
   MIN_TERRACE_DEPTH,
@@ -898,6 +906,8 @@ export const useConfigStore = defineStore('config', () => {
   // Interior rooms
   const placedRooms = ref<Record<string, PlacedRoom>>({});
   const furnitureOverrides = ref<Record<string, FurnitureOverride>>({});
+  const hearthItems = ref<HearthItem[]>([]);
+  const selectedHearthItemId = ref<string | null>(null);
   // Garden & plants
   const gardenPlot = ref<GardenPlotConfig>({ ...DEFAULT_GARDEN_PLOT });
   const gardenGround = ref<GardenGroundSurface>('grid');
@@ -1131,6 +1141,7 @@ export const useConfigStore = defineStore('config', () => {
       notes: notes.value,
       placedRooms: placedRooms.value,
       furnitureOverrides: furnitureOverrides.value,
+      hearthItems: hearthItems.value,
       gardenPlot: gardenPlot.value,
       gardenGround: gardenGround.value,
       gardenGrowthYears: gardenGrowthYears.value,
@@ -1293,6 +1304,8 @@ export const useConfigStore = defineStore('config', () => {
       }
       placedRooms.value = acceptPlacedRooms(data.placedRooms);
       furnitureOverrides.value = acceptFurnitureOverrides(data.furnitureOverrides);
+      hearthItems.value = acceptHearthItems(data.hearthItems);
+      selectedHearthItemId.value = null;
       if (data.gardenPlot && typeof data.gardenPlot === 'object') {
         const clampedPlot = clampHouseInPlot(
           data.gardenPlot,
@@ -1482,6 +1495,88 @@ export const useConfigStore = defineStore('config', () => {
   const resetFurnitureOverrides = () => {
     if (Object.keys(furnitureOverrides.value).length === 0) return;
     furnitureOverrides.value = {};
+    saveSnapshot();
+  };
+
+  const fitHearthItem = (item: HearthItem): HearthItem => {
+    const footprint = rotatedHearthFootprint(item);
+    const halfW = innerDimensions.value.width / 2000;
+    const halfD = innerDimensions.value.depth / 2000;
+    const limitX = Math.max(0, halfW - footprint.widthM / 2 - 0.05);
+    const limitZ = Math.max(0, halfD - footprint.depthM / 2 - 0.05);
+    return {
+      ...item,
+      x: Math.round(Math.max(-limitX, Math.min(limitX, item.x)) * 100) / 100,
+      z: Math.round(Math.max(-limitZ, Math.min(limitZ, item.z)) * 100) / 100
+    };
+  };
+
+  const selectHearthItem = (id: string | null) => {
+    selectedHearthItemId.value = id && hearthItems.value.some((item) => item.id === id) ? id : null;
+  };
+
+  const addHearthItem = (type: HearthItemType) => {
+    if (!HEARTH_ITEM_TYPES.has(type)) return null;
+    if (type === 'chimney_stack') {
+      const existing = hearthItems.value.find((item) => item.type === type);
+      if (existing) {
+        selectHearthItem(existing.id);
+        return existing.id;
+      }
+    }
+    const stack = hearthItems.value.find((item) => item.type === 'chimney_stack');
+    const item = fitHearthItem({
+      id: `hearth_${type}_${Date.now().toString(36)}_${hearthItems.value.length}`,
+      type,
+      x: type === 'chimney_stack' ? -0.5 : (stack?.x ?? -0.5) + 0.75,
+      z: type === 'chimney_stack' ? 0 : (stack?.z ?? 0) + 0.15,
+      yaw: 0,
+      ...(type === 'chimney_stack' ? { widthM: 0.65, depthM: 0.65 } : {})
+    });
+    hearthItems.value = [...hearthItems.value, item];
+    selectedHearthItemId.value = item.id;
+    saveSnapshot();
+    return item.id;
+  };
+
+  const moveHearthItem = (id: string, pos: { x: number; z: number; yaw?: number }) => {
+    if (!Number.isFinite(pos.x) || !Number.isFinite(pos.z)) return;
+    const index = hearthItems.value.findIndex((item) => item.id === id);
+    if (index < 0) return;
+    const current = hearthItems.value[index];
+    const next = [...hearthItems.value];
+    next[index] = fitHearthItem({
+      ...current,
+      x: pos.x,
+      z: pos.z,
+      yaw: Number.isFinite(pos.yaw) ? Number(pos.yaw) : current.yaw
+    });
+    hearthItems.value = next;
+    saveSnapshot();
+  };
+
+  const resizeChimneyStack = (id: string, widthM: number, depthM: number) => {
+    const index = hearthItems.value.findIndex((item) => item.id === id && item.type === 'chimney_stack');
+    if (index < 0 || !Number.isFinite(widthM) || !Number.isFinite(depthM)) return;
+    const next = [...hearthItems.value];
+    next[index] = fitHearthItem({
+      ...next[index],
+      widthM: Math.max(CHIMNEY_SIZE_LIMITS.min, Math.min(CHIMNEY_SIZE_LIMITS.max, widthM)),
+      depthM: Math.max(CHIMNEY_SIZE_LIMITS.min, Math.min(CHIMNEY_SIZE_LIMITS.max, depthM))
+    });
+    hearthItems.value = next;
+    saveSnapshot();
+  };
+
+  const rotateHearthItem = (id: string) => {
+    const item = hearthItems.value.find((entry) => entry.id === id);
+    if (item) moveHearthItem(id, { x: item.x, z: item.z, yaw: item.yaw + Math.PI / 4 });
+  };
+
+  const removeHearthItem = (id: string) => {
+    if (!hearthItems.value.some((item) => item.id === id)) return;
+    hearthItems.value = hearthItems.value.filter((item) => item.id !== id);
+    if (selectedHearthItemId.value === id) selectedHearthItemId.value = null;
     saveSnapshot();
   };
 
@@ -3750,6 +3845,14 @@ export const useConfigStore = defineStore('config', () => {
     furnitureOverrides,
     setFurnitureOverride,
     resetFurnitureOverrides,
+    hearthItems,
+    selectedHearthItemId,
+    selectHearthItem,
+    addHearthItem,
+    moveHearthItem,
+    resizeChimneyStack,
+    rotateHearthItem,
+    removeHearthItem,
     gardenPlot,
     gardenGround,
     gardenGrowthYears,

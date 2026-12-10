@@ -11,6 +11,7 @@ export type SiteHouseFactsInput = {
   roofType: string;
   roofCovering?: string;
   wallDesc: string;
+  chimneyStack?: { x: number; z: number } | null;
   terraces: Array<{
     side: string;
     depth: number;
@@ -112,8 +113,11 @@ export function siteHouseFacts(input: SiteHouseFactsInput) {
   const size = `${input.sizeName}, ${input.widthMm} × ${input.depthMm} × ${input.heightMm} mm`;
   const lead = attachments
     ? `The configured house must include these attached outdoor parts: ${attachments}.`
-    : 'The configured house has no terrace, sauna, shed, or hot tub — house shell only.';
-  return `${lead} Roof: ${roof}. ${size}, ${input.wallDesc}.`;
+    : 'The configured house has no terrace, sauna, shed, or hot tub.';
+  const chimney = input.chimneyStack
+    ? ` Preserve the existing masonry chimney stack through the roof at house-local x ${input.chimneyStack.x.toFixed(2)} m, z ${input.chimneyStack.z.toFixed(2)} m.`
+    : '';
+  return `${lead} Roof: ${roof}.${chimney} ${size}, ${input.wallDesc}.`;
 }
 
 /** Metres the deck sticks out past each wall — used to frame capture cameras. */

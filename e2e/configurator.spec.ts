@@ -104,7 +104,7 @@ test.describe("3D Modular House Configurator", () => {
           store.commitRooms();
         }, view);
         if (cursor === "pan") await page.locator("#btn-tool-cursor-mode").click();
-        await page.waitForTimeout(1200);
+        await page.waitForTimeout(1700);
 
         const roomPosition = () => page.evaluate(() => {
           const stage = document.querySelector("#house-stage") as HTMLElement & {
@@ -119,8 +119,8 @@ test.describe("3D Modular House Configurator", () => {
         });
         const before = await roomPosition();
         expect(before).not.toBeNull();
-        const start = view === "loft" ? { x: 550, y: 210 } : { x: 400, y: 250 };
-        const end = view === "loft" ? { x: 550, y: 290 } : { x: 460, y: 290 };
+        const start = view === "loft" ? { x: 550, y: 210 } : { x: 540, y: 500 };
+        const end = view === "loft" ? { x: 550, y: 290 } : { x: 600, y: 540 };
         await page.mouse.move(start.x, start.y);
         await page.mouse.down();
         await expect.poll(async () => (await roomPosition())?.dragging).toBe(true);
@@ -148,7 +148,7 @@ test.describe("3D Modular House Configurator", () => {
       if (await moodClose.isVisible()) await moodClose.click();
       await page.locator("#toggle-insida").click();
       if (cursor === "pan") await page.locator("#btn-tool-cursor-mode").click();
-      await page.waitForTimeout(1200);
+      await page.waitForTimeout(1700);
       await page.mouse.move(900, 450);
       await page.mouse.down();
       const furnitureState = () => page.evaluate(() => {
@@ -167,6 +167,65 @@ test.describe("3D Modular House Configurator", () => {
       await expect.poll(async () => (await furnitureState()).table).not.toBeNull();
     });
   }
+
+  test("places and moves the original chimney stack and wood burner", async ({ page, isMobile }) => {
+    test.skip(isMobile, "The desktop floor plan gives both items stable drag targets");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => {
+      localStorage.setItem("builder.onboarding", "seen");
+      localStorage.setItem("builder.cookies.consent", "essential");
+      localStorage.setItem("builder.sound.consent", "denied");
+      localStorage.setItem("builder_has_orbited", "1");
+    });
+    await page.reload();
+    const moodClose = page.locator("#btn-mood-close");
+    if (await moodClose.isVisible()) await moodClose.click();
+    await page.locator("#category-interior").click();
+    await page.locator("#interior-add-chimney-stack").click();
+    await page.locator("#interior-add-wood-burner").click();
+    await page.locator("#btn-tool-cursor-mode").click();
+    const items = () => page.evaluate(() => {
+      const stage = document.querySelector("#house-stage") as HTMLElement & {
+        __vueParentComponent?: { setupState?: { store?: {
+          exportHouse: () => { hearthItems: { type: string; x: number; z: number; widthM?: number }[] };
+        } } };
+      };
+      return stage.__vueParentComponent?.setupState?.store?.exportHouse().hearthItems ?? [];
+    });
+    await expect.poll(async () => (await items()).length).toBe(2);
+    const width = page.locator('[id^="hearth-width-"]').first();
+    await width.fill("0.8");
+    await width.press("Tab");
+    await expect.poll(async () => (await items())[0]?.widthM).toBe(0.8);
+    await page.waitForTimeout(1200);
+
+    const before = await items();
+    await page.mouse.move(610, 450);
+    await page.mouse.down();
+    await page.mouse.move(560, 500, { steps: 10 });
+    await page.mouse.up();
+    await expect.poll(async () => (await items())[0]?.x).not.toBe(before[0].x);
+
+    await page.mouse.move(740, 480);
+    await page.mouse.down();
+    await page.mouse.move(780, 520, { steps: 10 });
+    await page.mouse.up();
+    await expect.poll(async () => (await items())[1]?.x).not.toBe(before[1].x);
+
+    const saved = await items();
+    await page.evaluate(() => {
+      const stage = document.querySelector("#house-stage") as HTMLElement & {
+        __vueParentComponent?: { setupState?: { store?: {
+          exportHouse: () => unknown;
+          importHouse: (snapshot: unknown) => void;
+        } } };
+      };
+      const store = stage.__vueParentComponent?.setupState?.store;
+      if (!store) throw new Error("Builder store unavailable");
+      store.importHouse(JSON.parse(JSON.stringify(store.exportHouse())));
+    });
+    await expect.poll(items).toEqual(saved);
+  });
 
   test("supports material selection with Wood as default in the first right panel", async ({ page }) => {
     // Ensure size category (first panel) is open

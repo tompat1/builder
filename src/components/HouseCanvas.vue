@@ -723,6 +723,7 @@ onMounted(() => {
       hasLoft: store.hasLoft,
       stageWalkthroughHome: !['size-sauna', 'size-shed', 'size-garage'].includes(store.selectedSizeId),
       furnitureOverrides: store.furnitureOverrides,
+      hearthItems: store.hearthItems,
       gardenPlot: store.gardenPlot,
       gardenGround: store.gardenGround,
       gardenGrowthYears: store.gardenGrowthYears,
@@ -884,6 +885,12 @@ onMounted(() => {
     };
     engine.onFurnitureMove = (id, pos) => {
       store.setFurnitureOverride(id, pos);
+    };
+    engine.onHearthItemMove = (id, pos) => {
+      store.moveHearthItem(id, pos);
+    };
+    engine.onHearthItemSelect = (id) => {
+      store.selectHearthItem(id);
     };
     engine.onGardenItemMove = (id, pos) => {
       store.moveGardenItem(id, pos);
@@ -1135,6 +1142,14 @@ watch(
   () => store.furnitureOverrides,
   (overrides) => {
     engine?.updateConfig({ furnitureOverrides: overrides });
+  },
+  { deep: true }
+);
+
+watch(
+  () => store.hearthItems,
+  (hearthItems) => {
+    engine?.updateConfig({ hearthItems });
   },
   { deep: true }
 );

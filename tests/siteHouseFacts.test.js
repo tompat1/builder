@@ -33,6 +33,16 @@ test('site house facts put terrace, sauna, and hot tub before the size line', ()
   assert.ok(facts.indexOf('sauna') < facts.indexOf('Påbyggnad'));
 });
 
+test('site house facts preserve a placed original chimney stack', () => {
+  const facts = siteHouseFacts({
+    sizeName: 'House', widthMm: 6000, depthMm: 5000, heightMm: 5000,
+    roofType: 'pulpettak', wallDesc: 'timber cladding', terraces: [],
+    chimneyStack: { x: -0.5, z: 0.3 }
+  });
+  assert.match(facts, /existing masonry chimney stack through the roof/);
+  assert.match(facts, /x -0\.50 m, z 0\.30 m/);
+});
+
 test('terrace overhang tracks deck depth per side', () => {
   assert.deepEqual(
     terraceOverhangBySide([

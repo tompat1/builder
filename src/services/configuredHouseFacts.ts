@@ -25,6 +25,7 @@ export function configuredHouseFacts(store: ConfigStore) {
     roofType: store.activeRoof,
     roofCovering: store.roofCovering || 'metal',
     wallDesc,
+    chimneyStack: store.hearthItems.find((item) => item.type === 'chimney_stack') ?? null,
     terraces: store.terraces.map((deck) => ({
       side: deck.side,
       depth: deck.depth,
