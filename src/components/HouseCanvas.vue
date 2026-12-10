@@ -1008,7 +1008,7 @@ function syncPlacedRooms() {
       info.x = fitted.x;
       info.z = fitted.z;
     }
-    engine.updateRoomSize(id, info.type, fitted.w, fitted.d, fitted.x, info.y, fitted.z, info.wallsVisible);
+    engine.updateRoomSize(id, info.type, fitted.w, fitted.d, fitted.x, info.y, fitted.z, info.wallsVisible, info.doorSide);
   }
   // Rails along the open loft edge follow walled bedrooms; refresh when those rooms change.
   const loftRailKey = Object.entries(store.placedRooms)

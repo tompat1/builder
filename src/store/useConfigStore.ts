@@ -1306,6 +1306,18 @@ export const useConfigStore = defineStore('config', () => {
             };
       }
       placedRooms.value = acceptPlacedRooms(data.placedRooms);
+      if (isStuganV4(data.selectedSizeId)) {
+        const bathroom = placedRooms.value.bathroom_1;
+        const kitchen = placedRooms.value.kitchen_1;
+        if (
+          bathroom?.type === 'bathroom'
+          && kitchen?.type === 'kitchen'
+          && bathroom.doorSide === undefined
+          && kitchen.x > bathroom.x
+        ) {
+          bathroom.doorSide = 'right';
+        }
+      }
       furnitureOverrides.value = acceptFurnitureOverrides(data.furnitureOverrides);
       hearthItems.value = acceptHearthItems(data.hearthItems);
       selectedHearthItemId.value = null;

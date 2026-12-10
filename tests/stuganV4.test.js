@@ -85,6 +85,7 @@ test('floor plan places loft bedrooms under the high east wall', async () => {
   const rooms = stuganV4PlacedRooms();
   assert.equal(rooms.bathroom_1.type, 'bathroom');
   assert.ok(rooms.bathroom_1.x < 0 && rooms.bathroom_1.z < 0);
+  assert.equal(rooms.bathroom_1.doorSide, 'right');
   assert.equal(rooms.kitchen_1.type, 'kitchen');
   assert.ok(rooms.kitchen_1.x > 0 && rooms.kitchen_1.z < 0);
   assert.equal(rooms.bedroom_1.type, 'bedroom');

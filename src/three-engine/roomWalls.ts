@@ -21,6 +21,14 @@ export interface ShellSides {
   back: boolean;
 }
 
+export type RoomDoorSide = keyof ShellSides;
+
+const ROOM_DOOR_SIDES: readonly RoomDoorSide[] = ['left', 'right', 'front', 'back'];
+
+function isRoomDoorSide(value: unknown): value is RoomDoorSide {
+  return typeof value === 'string' && ROOM_DOOR_SIDES.some((side) => side === value);
+}
+
 export interface RoomWallRun {
   size: number;
   center: number;
@@ -51,6 +59,7 @@ export interface PlacedRoom {
   y: number;
   z: number;
   wallsVisible: boolean;
+  doorSide?: RoomDoorSide;
 }
 
 /** Restore room data while defaulting older saved rooms to their original closed state. */
@@ -69,7 +78,8 @@ export function acceptPlacedRooms(value: unknown): Record<string, PlacedRoom> {
       x: numbers[2],
       y: numbers[3],
       z: numbers[4],
-      wallsVisible: row.wallsVisible !== false
+      wallsVisible: row.wallsVisible !== false,
+      ...(isRoomDoorSide(row.doorSide) ? { doorSide: row.doorSide } : {})
     };
   }
   return rooms;
@@ -156,8 +166,9 @@ export function fitRoom(box: RoomBox, hx: number, hz: number, bounds?: RoomBound
 }
 
 /** First closed face gets the doorway. Ground rooms prefer the front; loft rooms prefer the stair side. */
-export function roomDoorSide(open: ShellSides, loft = false): keyof ShellSides | undefined {
-  const order = (loft ? ['front', 'back', 'right', 'left'] : ['front', 'right', 'back', 'left']) as (keyof ShellSides)[];
+export function roomDoorSide(open: ShellSides, loft = false, preferredSide?: RoomDoorSide): RoomDoorSide | undefined {
+  if (preferredSide && !open[preferredSide]) return preferredSide;
+  const order = (loft ? ['front', 'back', 'right', 'left'] : ['front', 'right', 'back', 'left']) as RoomDoorSide[];
   return order.find((side) => !open[side]);
 }
 

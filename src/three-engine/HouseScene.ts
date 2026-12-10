@@ -135,7 +135,7 @@ import {
   windowOpeningChanged,
   type CornerSide
 } from './windowFit';
-import { fitRoom, innerHalf, roomDoorSide, roomFootprint, roomWallRuns, shellSides, SHELL_TOUCH, bedroomBedPlacement, type RoomBox, type ShellSides, type RoomBounds } from './roomWalls';
+import { fitRoom, innerHalf, roomDoorSide, roomFootprint, roomWallRuns, shellSides, SHELL_TOUCH, bedroomBedPlacement, type RoomBox, type RoomDoorSide, type ShellSides, type RoomBounds } from './roomWalls';
 import { bathroomTileModel, bedModel, coffeeTableModel, kitchenModel, rugModel, seatingModel, showerModel, toiletModel, underStairStorageModel, vanityModel } from './interiorFurnishings';
 import { findWallFurniture, type FurniturePlacement } from './furnishingLayout';
 import {
@@ -10903,7 +10903,8 @@ export class HouseScene {
         x: child.position.x,
         y: child.position.y,
         z: child.position.z,
-        wallsVisible: child.userData.wallsVisible !== false
+        wallsVisible: child.userData.wallsVisible !== false,
+        doorSide: child.userData.doorSideOverride as RoomDoorSide | undefined
       }));
     const loft = this.loftLimits();
     // If multiple loft rooms got clamped on top of each other (e.g. after switching loft placement),
@@ -10948,7 +10949,7 @@ export class HouseScene {
     }
     for (const room of rooms) {
       if (!Number.isFinite(room.w) || !Number.isFinite(room.d)) continue;
-      this.updateRoomSize(room.id, room.type, room.w, room.d, room.x, room.y, room.z, room.wallsVisible);
+      this.updateRoomSize(room.id, room.type, room.w, room.d, room.x, room.y, room.z, room.wallsVisible, room.doorSide);
     }
   }
 
@@ -11428,7 +11429,8 @@ export class HouseScene {
     d: number,
     open: ShellSides,
     place?: { x?: number; y: number; z: number },
-    wallsVisible = true
+    wallsVisible = true,
+    doorSideOverride?: RoomDoorSide
   ): THREE.Group {
     const group = new THREE.Group();
     group.userData.type = 'room_zone';
@@ -11436,6 +11438,7 @@ export class HouseScene {
     group.userData.w = w;
     group.userData.d = d;
     group.userData.wallsVisible = wallsVisible;
+    group.userData.doorSideOverride = doorSideOverride ?? null;
     const loft = place && isLoftRoom(place.y) ? place : null;
     const ceiling = loft ? this.loftCeiling(loft.z, loft.y, loft.x ?? 0, w) : null;
     const widthFallLoft = Boolean(loft && this.roofFallsAlongWidth());
@@ -11496,7 +11499,7 @@ export class HouseScene {
       addPartition(side, doorW, headerH, center, wallBase + height - headerH / 2, fixed, axis);
     };
 
-    const doorSide = wallsVisible ? roomDoorSide(open, Boolean(ceiling)) : undefined;
+    const doorSide = wallsVisible ? roomDoorSide(open, Boolean(ceiling), doorSideOverride) : undefined;
     group.userData.doorSide = doorSide ?? null;
     group.userData.openSides = { front: open.front, back: open.back, left: open.left, right: open.right };
     const edgeHeight = (localAlong: number) => (ceiling ? ceiling(localAlong) - wallBase : wallH);
@@ -11649,13 +11652,14 @@ export class HouseScene {
     return group;
   }
 
-  public updateRoomSize(roomId: string, expectedRoomType: string, w: number, d: number, x?: number, y?: number, z?: number, wallsVisible?: boolean) {
+  public updateRoomSize(roomId: string, expectedRoomType: string, w: number, d: number, x?: number, y?: number, z?: number, wallsVisible?: boolean, doorSideOverride?: RoomDoorSide) {
     const existing = this.interiorGroup.children.find(c => c.userData.type === 'room_zone' && c.userData.roomId === roomId);
     let currentX = x ?? 0;
     let currentY = y ?? 0.3;
     let currentZ = z ?? 0;
     let roomType = expectedRoomType;
     let showWalls = wallsVisible ?? true;
+    let preferredDoorSide = doorSideOverride;
 
     if (existing) {
       currentX = existing.position.x;
@@ -11663,6 +11667,7 @@ export class HouseScene {
       currentZ = existing.position.z;
       roomType = existing.userData.roomType;
       showWalls = wallsVisible ?? existing.userData.wallsVisible !== false;
+      preferredDoorSide ??= existing.userData.doorSideOverride as RoomDoorSide | undefined;
       this.disposeObject(existing);
       this.interiorGroup.remove(existing);
     }
@@ -11676,7 +11681,8 @@ export class HouseScene {
       fitted.d,
       this.getRoomShellSides(fitted, hx, hz, nextY),
       { x: fitted.x, y: nextY, z: fitted.z },
-      showWalls
+      showWalls,
+      preferredDoorSide
     );
     newRoom.userData.roomId = roomId;
     newRoom.position.set(fitted.x, nextY, fitted.z);

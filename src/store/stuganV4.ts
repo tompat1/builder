@@ -3,6 +3,7 @@
  * Status: concept massing only, not construction drawings.
  * Units in the source brief are mm; helpers below use mm unless noted.
  */
+import type { RoomDoorSide } from '../three-engine/roomWalls';
 
 export const STUGAN_V4_SIZE_ID = 'size-stugan-v4';
 
@@ -355,7 +356,7 @@ export const STUGAN_V4_STAIR_WIDTH_M = 0.9;
  */
 export function stuganV4PlacedRooms(): Record<
   string,
-  { type: string; w: number; d: number; x: number; y: number; z: number; wallsVisible: boolean }
+  { type: string; w: number; d: number; x: number; y: number; z: number; wallsVisible: boolean; doorSide?: RoomDoorSide }
 > {
   // East loft strip for default 16.4 m²; zones along depth with stair gap in the middle.
   const loftX = 1.35;
@@ -370,7 +371,8 @@ export function stuganV4PlacedRooms(): Record<
       x: -1.7,
       y: 0.3,
       z: -2.15,
-      wallsVisible: true
+      wallsVisible: true,
+      doorSide: 'right'
     },
     kitchen_1: {
       type: 'kitchen',

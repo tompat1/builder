@@ -5,6 +5,7 @@ import {
   fitRoom,
   innerHalf,
   roomInsideShell,
+  roomDoorSide,
   roomWallRuns,
   shellSides,
   bedroomBedPlacement
@@ -79,12 +80,19 @@ test('fitting a room twice does not move it again', () => {
 
 test('saved rooms keep the wall toggle and older rooms default to walls', () => {
   const rooms = acceptPlacedRooms({
-    bedroom_1: { type: 'bedroom', w: 3, d: 3, x: 0, y: 2.8, z: 0, wallsVisible: false },
+    bedroom_1: { type: 'bedroom', w: 3, d: 3, x: 0, y: 2.8, z: 0, wallsVisible: false, doorSide: 'right' },
     storage_1: { type: 'storage', w: 1.5, d: 1.5, x: 1, y: 0.3, z: 1 }
   });
 
   assert.equal(rooms.bedroom_1.wallsVisible, false);
+  assert.equal(rooms.bedroom_1.doorSide, 'right');
   assert.equal(rooms.storage_1.wallsVisible, true);
+});
+
+test('a preferred room doorway uses that wall and falls back when it is open', () => {
+  const closed = { left: false, right: false, front: false, back: false };
+  assert.equal(roomDoorSide(closed, false, 'right'), 'right');
+  assert.equal(roomDoorSide({ ...closed, right: true }, false, 'right'), 'front');
 });
 
 test('room partitions meet at closed corners without leaving a square gap', () => {
