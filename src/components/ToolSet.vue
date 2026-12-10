@@ -1,7 +1,7 @@
 <template>
   <div
     id="tool-dock"
-    class="pointer-events-auto z-20 flex w-full max-w-full touch-manipulation flex-col items-stretch gap-2 transition-all duration-300 min-[1180px]:absolute min-[1180px]:w-auto min-[1180px]:items-start"
+    class="pointer-events-none z-20 flex w-full max-w-full touch-manipulation flex-col items-stretch gap-2 transition-all duration-300 min-[1180px]:absolute min-[1180px]:w-auto min-[1180px]:items-start"
     @pointerover="onTipOver"
     @pointerout="onTipOut"
     @pointerdown="onTipDown"
@@ -11,7 +11,7 @@
     :aria-label="t('tools.label')"
   >
     <div
-      class="flex min-w-0 items-end min-[1180px]:contents"
+      class="pointer-events-auto flex min-w-0 items-end min-[1180px]:contents"
       :class="toolsOpen
         ? 'w-full rounded-2xl border border-slate-200/80 bg-white/95 p-1 shadow-md'
         : 'w-auto self-start'"
@@ -515,7 +515,7 @@
 
       <div class="mx-0.5 h-7 w-px shrink-0 bg-slate-200/70 min-[1180px]:hidden"></div>
     <!-- Bottom Button Row: Ruler toolbox / Undo / Redo / Notes -->
-    <div class="tool-row flex shrink-0 items-end gap-1 min-[1180px]:items-center min-[1180px]:rounded-2xl min-[1180px]:border min-[1180px]:border-slate-200/80 min-[1180px]:bg-white/95 min-[1180px]:p-1.5 min-[1180px]:shadow-md min-[1180px]:backdrop-blur-md">
+    <div class="tool-row pointer-events-auto flex shrink-0 items-end gap-1 min-[1180px]:items-center min-[1180px]:rounded-2xl min-[1180px]:border min-[1180px]:border-slate-200/80 min-[1180px]:bg-white/95 min-[1180px]:p-1.5 min-[1180px]:shadow-md min-[1180px]:backdrop-blur-md">
       <div ref="rulerBox" class="relative">
         <div
           id="ruler-tools"

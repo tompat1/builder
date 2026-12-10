@@ -1586,7 +1586,7 @@ export class HouseScene {
       this.renderer.domElement.style.cursor = 'grabbing';
       return;
     }
-    if (this.currentConfig.cameraNavMode === 'pan' && this.currentConfig.interactionMode === 'default'
+    if (!this.draggingGardenItem && this.currentConfig.cameraNavMode === 'pan' && this.currentConfig.interactionMode === 'default'
       && !this.walkthrough?.active && !this.measuring && !this.painting && !this.currentConfig.framingWalkthrough) {
       const cursor = this.currentConfig.isFullscreen && this.doorSlotAt(e.clientX, e.clientY) ? 'pointer' : 'grab';
       this.container.style.cursor = cursor;
@@ -2134,6 +2134,44 @@ export class HouseScene {
     this.onDragStateChange?.(false);
   };
 
+  private tryStartGardenItemDrag(e: PointerEvent): boolean {
+    if (!this.outsideShell() || this.currentConfig.interactionMode !== 'default' || this.gardenGroup.children.length === 0) {
+      return false;
+    }
+    const rect = this.container.getBoundingClientRect();
+    this.mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    this.mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.mouse, this.camera);
+    const hit = this.raycaster.intersectObjects(this.gardenGroup.children, true)[0];
+    let gardenGroup: THREE.Object3D | null = hit?.object ?? null;
+    while (gardenGroup && gardenGroup.parent !== this.gardenGroup) gardenGroup = gardenGroup.parent;
+    if (!gardenGroup || typeof gardenGroup.userData.gardenItemId !== 'string') return false;
+
+    const gid = gardenGroup.userData.gardenItemId as string;
+    this.setSelectedGardenItem(gid);
+    this.onGardenItemSelect?.(gid);
+    const pt = this.roomPointAt(e.clientX, e.clientY, 0);
+    if (!pt) return false;
+    this.draggingGardenItem = {
+      id: gid,
+      group: gardenGroup as THREE.Group,
+      pointerId: e.pointerId,
+      startX: gardenGroup.position.x,
+      startZ: gardenGroup.position.z,
+      startY: gardenGroup.position.y,
+      currentX: gardenGroup.position.x,
+      currentZ: gardenGroup.position.z,
+      startPt: pt,
+      hasMoved: false
+    };
+    this.container.style.cursor = 'grabbing';
+    this.controls.enabled = false;
+    this.attachGlobalDragListeners();
+    this.onDragStateChange?.(true);
+    e.stopPropagation();
+    return true;
+  }
+
   private handlePointerDown = (e: PointerEvent) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     if (this.measuring) {
@@ -2151,6 +2189,7 @@ export class HouseScene {
         this.handClickDown = null;
         return;
       }
+      if (this.tryStartGardenItemDrag(e)) return;
       this.handClickDown = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
       this.container.style.cursor = 'grabbing';
       this.renderer.domElement.style.cursor = 'grabbing';
@@ -2353,52 +2392,7 @@ export class HouseScene {
 
     this.raycaster.setFromCamera(this.mouse, this.camera);
 
-    // Movable garden items (trees, hedges, shrubs, planters) in Outside mode: click & drag to place on yard or terrace, R to rotate
-    if (
-      this.outsideShell()
-      && this.currentConfig.interactionMode === 'default'
-      && this.gardenGroup.children.length > 0
-    ) {
-      const findGardenGroup = (obj: THREE.Object3D): THREE.Group | null => {
-        let cur: THREE.Object3D | null = obj;
-        while (cur && cur !== this.gardenGroup) {
-          if (cur instanceof THREE.Group && typeof cur.userData?.gardenItemId === 'string') {
-            return cur;
-          }
-          cur = cur.parent;
-        }
-        return null;
-      };
-      const gardenHits = this.raycaster.intersectObjects(this.gardenGroup.children, true);
-      const gardenGroup = gardenHits[0] ? findGardenGroup(gardenHits[0].object) : null;
-      if (gardenGroup) {
-        const gid = String(gardenGroup.userData.gardenItemId);
-        this.setSelectedGardenItem(gid);
-        this.onGardenItemSelect?.(gid);
-        if (!e.shiftKey) return;
-        const pt = this.roomPointAt(e.clientX, e.clientY, 0);
-        if (pt) {
-          this.draggingGardenItem = {
-            id: gid,
-            group: gardenGroup,
-            pointerId: e.pointerId,
-            startX: gardenGroup.position.x,
-            startZ: gardenGroup.position.z,
-            startY: gardenGroup.position.y,
-            currentX: gardenGroup.position.x,
-            currentZ: gardenGroup.position.z,
-            startPt: pt,
-            hasMoved: false
-          };
-          this.container.style.cursor = 'grabbing';
-          this.controls.enabled = false;
-          this.attachGlobalDragListeners();
-          this.onDragStateChange?.(true);
-          e.stopPropagation();
-          return;
-        }
-      }
-    }
+    if (this.tryStartGardenItemDrag(e)) return;
 
     // Movable staged furniture in Interior and Loft modes (click & drag to reposition, R to rotate)
     if (

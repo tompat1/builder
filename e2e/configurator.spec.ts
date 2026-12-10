@@ -27,6 +27,48 @@ test.describe("3D Modular House Configurator", () => {
     await expect(utsidaBtn).toHaveAttribute("aria-selected", "false");
   });
 
+  test("moves a placed garden item in both cursor modes without Shift", async ({ page, isMobile }) => {
+    test.skip(isMobile, "The desktop garden canvas gives the item a stable drag target");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => {
+      localStorage.setItem("builder.onboarding", "seen");
+      localStorage.setItem("builder.cookies.consent", "essential");
+      localStorage.setItem("builder.sound.consent", "denied");
+    });
+    await page.reload();
+    const moodClose = page.locator("#btn-mood-close");
+    if (await moodClose.isVisible()) await moodClose.click();
+
+    await page.locator("#category-garden").click();
+    await page.locator("#garden-add-planter_box").click();
+    const label = page.locator("#garden-selection-label");
+    await expect(label).toBeVisible();
+    const gardenPosition = () => page.evaluate(() => {
+      const stage = document.querySelector("#house-stage") as HTMLElement & {
+        __vueParentComponent?: { setupState?: { store?: { gardenItems: { x: number; z: number }[] } } };
+      };
+      const item = stage.__vueParentComponent?.setupState?.store?.gardenItems[0];
+      return item ? { x: item.x, z: item.z } : null;
+    });
+    for (const mode of ["orbit", "pan"] as const) {
+      if (mode === "pan") await page.locator("#btn-tool-cursor-mode").click();
+      const before = await gardenPosition();
+      expect(before).not.toBeNull();
+      const canvas = await page.locator("canvas").first().boundingBox();
+      const style = await label.getAttribute("style");
+      expect(canvas).not.toBeNull();
+      expect(style).not.toBeNull();
+      const x = canvas!.x + Number(style!.match(/left: ([\d.]+)px/)?.[1]);
+      const y = canvas!.y + Number(style!.match(/top: ([\d.]+)px/)?.[1]) + 75;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + (mode === "orbit" ? -100 : 100), y - 20, { steps: 10 });
+      await page.mouse.up();
+      await expect.poll(gardenPosition).not.toEqual(before);
+      if (mode === "orbit") await expect.poll(() => label.getAttribute("style")).not.toBe(style);
+    }
+  });
+
   test("supports material selection with Wood as default in the first right panel", async ({ page }) => {
     // Ensure size category (first panel) is open
     await page.locator("#category-size").click();
