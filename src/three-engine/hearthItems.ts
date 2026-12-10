@@ -69,7 +69,7 @@ export function rotatedHearthFootprint(item: HearthItem): { widthM: number; dept
 export function chimneyShaftHeight(item: HearthItem, houseHeightM: number): number {
   return item.heightMode === 'custom'
     ? Math.max(CHIMNEY_HEIGHT_LIMITS.min, Math.min(CHIMNEY_HEIGHT_LIMITS.max, item.customHeightM ?? 2.4))
-    : Math.max(2.4, houseHeightM + 0.6);
+    : Math.max(2.4, houseHeightM + 0.1);
 }
 
 const shadow = <T extends THREE.Mesh>(mesh: T): T => {
@@ -140,7 +140,8 @@ function pipeBetween(from: THREE.Vector3, to: THREE.Vector3, name: string) {
 function buildSilverRoofTerminal(x: number, z: number, pipeTopY: number, id: string): THREE.Group {
   const terminal = new THREE.Group();
   terminal.name = `chimney_silver_roof_terminal_${id}`;
-  terminal.position.set(x, pipeTopY - 0.16, z);
+  // The rain cap is the top of the roof outlet, one metre above the roof peak.
+  terminal.position.set(x, pipeTopY - 0.6075, z);
   const steel = new THREE.MeshStandardMaterial({ color: '#cbd3d8', metalness: 0.72, roughness: 0.22 });
   const rimSteel = new THREE.MeshStandardMaterial({ color: '#e1e6e8', metalness: 0.72, roughness: 0.18 });
   const shadowGap = new THREE.MeshStandardMaterial({ color: '#252a2c', metalness: 0.35, roughness: 0.55 });
@@ -200,7 +201,7 @@ export function buildHearthFlues(
       group.add(pipeBetween(from, to, `chimney_wall_exit_${stack.id}`));
     } else {
       const from = new THREE.Vector3(stack.x, topY, stack.z);
-      const to = new THREE.Vector3(stack.x, Math.max(topY + 0.35, houseHeightM + 0.7), stack.z);
+      const to = new THREE.Vector3(stack.x, Math.max(topY + 0.15, houseHeightM + 1), stack.z);
       group.add(pipeBetween(from, to, `chimney_roof_exit_${stack.id}`));
       group.add(buildSilverRoofTerminal(stack.x, stack.z, to.y, stack.id));
     }

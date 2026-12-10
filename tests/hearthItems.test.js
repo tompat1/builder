@@ -30,7 +30,7 @@ test('chimney stack reaches above the roof and the burner has a selectable model
   const burner = buildHearthItemModel({ id: 'burner', type: 'wood_burner', x: 0, z: 0, yaw: 0 }, 5);
   assert.equal(stack.userData.interiorItemId, 'stack');
   assert.equal(burner.userData.interiorItemId, 'burner');
-  assert.ok(new THREE.Box3().setFromObject(stack).max.y > 5.5);
+  assert.ok(new THREE.Box3().setFromObject(stack).max.y > 5.1);
   assert.ok(new THREE.Box3().setFromObject(burner).max.y > 1);
 });
 
@@ -62,4 +62,15 @@ test('wood burner automatically gets a pipe to the nearest chimney', () => {
   const connection = flues.getObjectByName('burner_to_chimney_fire');
   assert.ok(connection);
   assert.ok(connection.position.x > 0 && connection.position.x < 0.8);
+});
+
+test('full-height roof outlet ends one metre above the roof peak including its silver cap', () => {
+  const flues = buildHearthFlues([
+    { id: 'stack', type: 'chimney_stack', x: 0, z: 0, yaw: 0, heightMode: 'full', flueExit: 'roof' }
+  ], 5, 5, 5);
+  const pipe = flues.getObjectByName('chimney_roof_exit_stack');
+  const cap = flues.getObjectByName('chimney_silver_roof_terminal_stack');
+  assert.ok(pipe && cap);
+  assert.ok(Math.abs(new THREE.Box3().setFromObject(pipe).max.y - 6) < 0.001);
+  assert.ok(Math.abs(new THREE.Box3().setFromObject(cap).max.y - 6) < 0.001);
 });
