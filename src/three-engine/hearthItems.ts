@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 
 export type HearthItemType = 'chimney_stack' | 'wood_burner';
+export type ChimneyHeightMode = 'full' | 'custom';
+export type ChimneyFlueExit = 'roof' | 'wall';
 
 export interface HearthItem {
   id: string;
@@ -10,10 +12,14 @@ export interface HearthItem {
   yaw: number;
   widthM?: number;
   depthM?: number;
+  heightMode?: ChimneyHeightMode;
+  customHeightM?: number;
+  flueExit?: ChimneyFlueExit;
 }
 
 export const HEARTH_ITEM_TYPES = new Set<HearthItemType>(['chimney_stack', 'wood_burner']);
 export const CHIMNEY_SIZE_LIMITS = { min: 0.4, max: 1.2 } as const;
+export const CHIMNEY_HEIGHT_LIMITS = { min: 1, max: 8 } as const;
 
 export function acceptHearthItems(value: unknown): HearthItem[] {
   if (!Array.isArray(value)) return [];
@@ -34,7 +40,10 @@ export function acceptHearthItems(value: unknown): HearthItem[] {
       yaw: Number.isFinite(item.yaw) ? Number(item.yaw) : 0,
       ...(item.type === 'chimney_stack' ? {
         widthM: Math.max(CHIMNEY_SIZE_LIMITS.min, Math.min(CHIMNEY_SIZE_LIMITS.max, Number(item.widthM) || 0.65)),
-        depthM: Math.max(CHIMNEY_SIZE_LIMITS.min, Math.min(CHIMNEY_SIZE_LIMITS.max, Number(item.depthM) || 0.65))
+        depthM: Math.max(CHIMNEY_SIZE_LIMITS.min, Math.min(CHIMNEY_SIZE_LIMITS.max, Number(item.depthM) || 0.65)),
+        heightMode: item.heightMode === 'custom' ? 'custom' as const : 'full' as const,
+        customHeightM: Math.max(CHIMNEY_HEIGHT_LIMITS.min, Math.min(CHIMNEY_HEIGHT_LIMITS.max, Number(item.customHeightM) || 2.4)),
+        flueExit: item.flueExit === 'wall' ? 'wall' as const : 'roof' as const
       } : {})
     });
   }
@@ -57,6 +66,12 @@ export function rotatedHearthFootprint(item: HearthItem): { widthM: number; dept
   };
 }
 
+export function chimneyShaftHeight(item: HearthItem, houseHeightM: number): number {
+  return item.heightMode === 'custom'
+    ? Math.max(CHIMNEY_HEIGHT_LIMITS.min, Math.min(CHIMNEY_HEIGHT_LIMITS.max, item.customHeightM ?? 2.4))
+    : Math.max(2.4, houseHeightM + 0.6);
+}
+
 const shadow = <T extends THREE.Mesh>(mesh: T): T => {
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -70,7 +85,7 @@ export function buildHearthItemModel(item: HearthItem, houseHeightM: number): TH
 
   if (item.type === 'chimney_stack') {
     const { widthM, depthM } = hearthFootprint(item);
-    const shaftHeight = Math.max(2.8, houseHeightM + 0.5);
+    const shaftHeight = chimneyShaftHeight(item, houseHeightM);
     const plaster = new THREE.MeshStandardMaterial({ color: '#b8afa4', roughness: 0.94 });
     const edge = new THREE.MeshStandardMaterial({ color: '#8b8378', roughness: 0.9 });
     const opening = new THREE.MeshStandardMaterial({ color: '#282723', roughness: 0.92 });
@@ -104,9 +119,72 @@ export function buildHearthItemModel(item: HearthItem, houseHeightM: number): TH
     const handle = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.024, 0.035), trim);
     handle.position.set(0, 0.27, 0.305);
     group.add(handle);
-    const pipe = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 1.18, 20), trim));
-    pipe.position.y = 1.56;
+    const pipe = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.18, 20), trim));
+    pipe.position.y = 1.08;
     group.add(pipe);
+  }
+  return group;
+}
+
+function pipeBetween(from: THREE.Vector3, to: THREE.Vector3, name: string) {
+  const direction = to.clone().sub(from);
+  const material = new THREE.MeshStandardMaterial({ color: '#222729', metalness: 0.76, roughness: 0.32 });
+  const pipe = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, direction.length(), 20), material));
+  pipe.name = name;
+  pipe.position.copy(from).add(to).multiplyScalar(0.5);
+  pipe.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+  return pipe;
+}
+
+/** Smoke outlets and stove connections follow the saved floor-plan positions. */
+export function buildHearthFlues(
+  items: HearthItem[],
+  houseHeightM: number,
+  houseWidthM: number,
+  houseDepthM: number
+): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'hearth_flues';
+  const stacks = items.filter((item) => item.type === 'chimney_stack');
+  for (const stack of stacks) {
+    const topY = 0.3 + chimneyShaftHeight(stack, houseHeightM) + 0.1;
+    if (stack.flueExit === 'wall') {
+      const { widthM, depthM } = rotatedHearthFootprint(stack);
+      const halfW = houseWidthM / 2;
+      const halfD = houseDepthM / 2;
+      const xGap = halfW - Math.abs(stack.x);
+      const zGap = halfD - Math.abs(stack.z);
+      const exitY = Math.max(1.2, Math.min(topY - 0.05, houseHeightM - 0.6));
+      const from = xGap <= zGap
+        ? new THREE.Vector3(stack.x + Math.sign(stack.x || 1) * widthM / 2, exitY, stack.z)
+        : new THREE.Vector3(stack.x, exitY, stack.z + Math.sign(stack.z || 1) * depthM / 2);
+      const to = xGap <= zGap
+        ? new THREE.Vector3(Math.sign(stack.x || 1) * (halfW + 0.3), exitY, stack.z)
+        : new THREE.Vector3(stack.x, exitY, Math.sign(stack.z || 1) * (halfD + 0.3));
+      group.add(pipeBetween(from, to, `chimney_wall_exit_${stack.id}`));
+    } else {
+      const from = new THREE.Vector3(stack.x, topY, stack.z);
+      const to = new THREE.Vector3(stack.x, Math.max(topY + 0.35, houseHeightM + 0.7), stack.z);
+      group.add(pipeBetween(from, to, `chimney_roof_exit_${stack.id}`));
+    }
+  }
+
+  for (const burner of items.filter((item) => item.type === 'wood_burner')) {
+    const stack = stacks.reduce<HearthItem | null>((nearest, candidate) => {
+      if (!nearest) return candidate;
+      const distance = (candidate.x - burner.x) ** 2 + (candidate.z - burner.z) ** 2;
+      const nearestDistance = (nearest.x - burner.x) ** 2 + (nearest.z - burner.z) ** 2;
+      return distance < nearestDistance ? candidate : nearest;
+    }, null);
+    if (!stack) continue;
+    const burnerTopY = 0.3 + 1.17;
+    const stackTopY = 0.3 + chimneyShaftHeight(stack, houseHeightM);
+    const junctionY = Math.min(2.2, stackTopY - 0.15);
+    const burnerTop = new THREE.Vector3(burner.x, burnerTopY, burner.z);
+    const riseTop = new THREE.Vector3(burner.x, junctionY, burner.z);
+    if (riseTop.y - burnerTop.y > 0.03) group.add(pipeBetween(burnerTop, riseTop, `burner_riser_${burner.id}`));
+    const stackSide = new THREE.Vector3(stack.x, junctionY, stack.z);
+    if (stackSide.distanceTo(riseTop) > 0.12) group.add(pipeBetween(riseTop, stackSide, `burner_to_chimney_${burner.id}`));
   }
   return group;
 }

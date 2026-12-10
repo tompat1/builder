@@ -351,6 +351,24 @@
               {{ t('interior.depth') }} (m)
               <input :id="`hearth-depth-${item.id}`" type="number" min="0.4" max="1.2" step="0.05" class="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs" :value="item.depthM ?? 0.65" @change="store.resizeChimneyStack(item.id, item.widthM ?? 0.65, Number(($event.target as HTMLInputElement).value))" />
             </label>
+            <label class="col-span-2 text-[10px] font-medium text-slate-600">
+              {{ t('interior.chimneyHeightMode') }}
+              <select :id="`hearth-height-mode-${item.id}`" class="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs" :value="item.heightMode ?? 'full'" @change="store.updateChimneyStack(item.id, { heightMode: ($event.target as HTMLSelectElement).value as 'full' | 'custom' })">
+                <option value="full">{{ t('interior.chimneyFullHeight') }}</option>
+                <option value="custom">{{ t('interior.chimneyCustomHeight') }}</option>
+              </select>
+            </label>
+            <label v-if="item.heightMode === 'custom'" class="col-span-2 text-[10px] font-medium text-slate-600">
+              {{ t('interior.chimneyCustomHeight') }} (m)
+              <input :id="`hearth-custom-height-${item.id}`" type="number" min="1" max="8" step="0.1" class="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs" :value="item.customHeightM ?? 2.4" @change="store.updateChimneyStack(item.id, { customHeightM: Number(($event.target as HTMLInputElement).value) })" />
+            </label>
+            <label class="col-span-2 text-[10px] font-medium text-slate-600">
+              {{ t('interior.chimneyFlueExit') }}
+              <select :id="`hearth-flue-exit-${item.id}`" class="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs" :value="item.flueExit ?? 'roof'" @change="store.updateChimneyStack(item.id, { flueExit: ($event.target as HTMLSelectElement).value as 'roof' | 'wall' })">
+                <option value="roof">{{ t('interior.chimneyRoofExit') }}</option>
+                <option value="wall">{{ t('interior.chimneyNearestWallExit') }}</option>
+              </select>
+            </label>
           </div>
         </div>
       </div>

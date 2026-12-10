@@ -97,11 +97,14 @@ import {
 import { acceptPlacedRooms, type PlacedRoom } from '../three-engine/roomWalls';
 import {
   acceptHearthItems,
+  CHIMNEY_HEIGHT_LIMITS,
   CHIMNEY_SIZE_LIMITS,
   HEARTH_ITEM_TYPES,
   rotatedHearthFootprint,
   type HearthItem,
-  type HearthItemType
+  type HearthItemType,
+  type ChimneyHeightMode,
+  type ChimneyFlueExit
 } from '../three-engine/hearthItems';
 import {
   acceptTerraces,
@@ -1531,7 +1534,7 @@ export const useConfigStore = defineStore('config', () => {
       x: type === 'chimney_stack' ? -0.5 : (stack?.x ?? -0.5) + 0.75,
       z: type === 'chimney_stack' ? 0 : (stack?.z ?? 0) + 0.15,
       yaw: 0,
-      ...(type === 'chimney_stack' ? { widthM: 0.65, depthM: 0.65 } : {})
+      ...(type === 'chimney_stack' ? { widthM: 0.65, depthM: 0.65, heightMode: 'full' as const, customHeightM: 2.4, flueExit: 'roof' as const } : {})
     });
     hearthItems.value = [...hearthItems.value, item];
     selectedHearthItemId.value = item.id;
@@ -1564,6 +1567,23 @@ export const useConfigStore = defineStore('config', () => {
       widthM: Math.max(CHIMNEY_SIZE_LIMITS.min, Math.min(CHIMNEY_SIZE_LIMITS.max, widthM)),
       depthM: Math.max(CHIMNEY_SIZE_LIMITS.min, Math.min(CHIMNEY_SIZE_LIMITS.max, depthM))
     });
+    hearthItems.value = next;
+    saveSnapshot();
+  };
+
+  const updateChimneyStack = (id: string, patch: { heightMode?: ChimneyHeightMode; customHeightM?: number; flueExit?: ChimneyFlueExit }) => {
+    const index = hearthItems.value.findIndex((item) => item.id === id && item.type === 'chimney_stack');
+    if (index < 0) return;
+    const current = hearthItems.value[index];
+    const next = [...hearthItems.value];
+    next[index] = {
+      ...current,
+      heightMode: patch.heightMode === 'full' || patch.heightMode === 'custom' ? patch.heightMode : current.heightMode,
+      customHeightM: Number.isFinite(patch.customHeightM)
+        ? Math.max(CHIMNEY_HEIGHT_LIMITS.min, Math.min(CHIMNEY_HEIGHT_LIMITS.max, Number(patch.customHeightM)))
+        : current.customHeightM,
+      flueExit: patch.flueExit === 'roof' || patch.flueExit === 'wall' ? patch.flueExit : current.flueExit
+    };
     hearthItems.value = next;
     saveSnapshot();
   };
@@ -3851,6 +3871,7 @@ export const useConfigStore = defineStore('config', () => {
     addHearthItem,
     moveHearthItem,
     resizeChimneyStack,
+    updateChimneyStack,
     rotateHearthItem,
     removeHearthItem,
     gardenPlot,

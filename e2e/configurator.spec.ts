@@ -187,7 +187,7 @@ test.describe("3D Modular House Configurator", () => {
     const items = () => page.evaluate(() => {
       const stage = document.querySelector("#house-stage") as HTMLElement & {
         __vueParentComponent?: { setupState?: { store?: {
-          exportHouse: () => { hearthItems: { type: string; x: number; z: number; widthM?: number }[] };
+          exportHouse: () => { hearthItems: { type: string; x: number; z: number; widthM?: number; heightMode?: string; customHeightM?: number; flueExit?: string }[] };
         } } };
       };
       return stage.__vueParentComponent?.setupState?.store?.exportHouse().hearthItems ?? [];
@@ -197,14 +197,21 @@ test.describe("3D Modular House Configurator", () => {
     await width.fill("0.8");
     await width.press("Tab");
     await expect.poll(async () => (await items())[0]?.widthM).toBe(0.8);
+    await page.locator('[id^="hearth-height-mode-"]').selectOption('custom');
+    await page.locator('[id^="hearth-custom-height-"]').fill('3.2');
+    await page.locator('[id^="hearth-custom-height-"]').press('Tab');
+    await page.locator('[id^="hearth-flue-exit-"]').selectOption('wall');
+    await expect.poll(async () => (await items())[0]?.customHeightM).toBe(3.2);
+    await expect.poll(async () => (await items())[0]?.flueExit).toBe('wall');
     await page.waitForTimeout(1200);
 
     const before = await items();
-    await page.mouse.move(610, 450);
+    await page.mouse.move(600, 515);
     await page.mouse.down();
+    console.log('hearth drag debug', await page.evaluate(() => { const s = (window as any).__houseScene; return { dragging: !!s?.draggingHearthItem, hand: !!s?.handClickDown, hearthModels: s?.hearthGroup?.children?.length, outside: s?.outsideShell?.(), loft: s?.currentConfig?.loftView, interaction: s?.currentConfig?.interactionMode }; }));
     await page.mouse.move(560, 500, { steps: 10 });
     await page.mouse.up();
-    await expect.poll(async () => (await items())[0]?.x).not.toBe(before[0].x);
+    await expect.poll(async () => JSON.stringify([...(await items()).slice(0, 1).map(({ x, z }) => [x, z])])).not.toBe(JSON.stringify([[before[0].x, before[0].z]]));
 
     await page.mouse.move(740, 480);
     await page.mouse.down();

@@ -163,7 +163,7 @@ import {
   type GardenItem,
   type GardenPlotConfig
 } from './gardenElements';
-import { buildHearthItemModel, rotatedHearthFootprint, type HearthItem } from './hearthItems';
+import { buildHearthFlues, buildHearthItemModel, rotatedHearthFootprint, type HearthItem } from './hearthItems';
 import {
   DEFAULT_WALKTHROUGH_SETTINGS,
   FIRST_PERSON_PIVOT_M,
@@ -386,6 +386,7 @@ export class HouseScene {
   private interiorGroup: THREE.Group;
   private readonly walkthroughFurniture = new THREE.Group();
   private readonly hearthGroup = new THREE.Group();
+  private readonly hearthFlueGroup = new THREE.Group();
   private readonly gardenGroup = new THREE.Group();
   private readonly gardenGroundGroup = new THREE.Group();
   private activeFramingMat = new THREE.MeshStandardMaterial({
@@ -840,6 +841,7 @@ export class HouseScene {
     this.houseGroup.add(this.interiorDimensionsGroup);
     this.houseGroup.add(this.interiorGroup);
     this.houseGroup.add(this.hearthGroup);
+    this.houseGroup.add(this.hearthFlueGroup);
     this.walkthroughFurniture.visible = false;
     this.houseGroup.add(this.walkthroughFurniture);
     this.houseGroup.add(this.gardenGroup);
@@ -2775,6 +2777,7 @@ export class HouseScene {
 
   private rebuildHearthItems() {
     disposeGroupChildren(this.hearthGroup);
+    disposeGroupChildren(this.hearthFlueGroup);
     for (const item of this.currentConfig.hearthItems ?? []) {
       const model = buildHearthItemModel(item, this.currentConfig.heightMm / 1000);
       model.position.set(item.x, INTERIOR_FLOOR_TOP, item.z);
@@ -2782,6 +2785,10 @@ export class HouseScene {
       if (item.type === 'wood_burner') setInteriorLightingLayer(model);
       this.hearthGroup.add(model);
     }
+    const shell = this.timberShell();
+    const flues = buildHearthFlues(this.currentConfig.hearthItems ?? [], this.currentConfig.heightMm / 1000, shell.widthM, shell.depthM);
+    while (flues.children.length) this.hearthFlueGroup.add(flues.children[0]);
+    setInteriorLightingLayer(this.hearthFlueGroup);
   }
 
   public rebuildScene() {
