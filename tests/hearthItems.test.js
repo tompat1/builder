@@ -45,6 +45,12 @@ test('custom chimney height is bounded and its smoke pipe reaches the chosen exi
   assert.ok(new THREE.Box3().setFromObject(outlet).max.x > 2.5);
   const roofFlues = buildHearthFlues([{ ...stack, flueExit: 'roof' }], 5, 5, 6);
   assert.ok(new THREE.Box3().setFromObject(roofFlues).max.y > 8);
+  const roofTerminal = roofFlues.getObjectByName('chimney_silver_roof_terminal_stack');
+  assert.ok(roofTerminal);
+  assert.ok(roofTerminal.getObjectByName('silver_pipe_sleeve'));
+  assert.ok(roofTerminal.getObjectByName('silver_rain_cap'));
+  assert.ok(new THREE.Box3().setFromObject(roofTerminal).max.y > new THREE.Box3().setFromObject(roofFlues.getObjectByName('chimney_roof_exit_stack')).max.y);
+  assert.equal(wallFlues.getObjectByName('chimney_silver_roof_terminal_stack'), undefined);
 });
 
 test('wood burner automatically gets a pipe to the nearest chimney', () => {

@@ -136,6 +136,42 @@ function pipeBetween(from: THREE.Vector3, to: THREE.Vector3, name: string) {
   return pipe;
 }
 
+/** Polished stainless roof terminal, based on the smaller silver fitting in the reference photo. */
+function buildSilverRoofTerminal(x: number, z: number, pipeTopY: number, id: string): THREE.Group {
+  const terminal = new THREE.Group();
+  terminal.name = `chimney_silver_roof_terminal_${id}`;
+  terminal.position.set(x, pipeTopY - 0.16, z);
+  const steel = new THREE.MeshStandardMaterial({ color: '#cbd3d8', metalness: 0.72, roughness: 0.22 });
+  const rimSteel = new THREE.MeshStandardMaterial({ color: '#e1e6e8', metalness: 0.72, roughness: 0.18 });
+  const shadowGap = new THREE.MeshStandardMaterial({ color: '#252a2c', metalness: 0.35, roughness: 0.55 });
+
+  const sleeve = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.35, 32), steel));
+  sleeve.name = 'silver_pipe_sleeve';
+  sleeve.position.y = 0.175;
+  terminal.add(sleeve);
+  const collar = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.125, 0.07, 32), rimSteel));
+  collar.name = 'silver_pipe_collar';
+  collar.position.y = 0.34;
+  terminal.add(collar);
+  const vent = new THREE.Mesh(new THREE.CylinderGeometry(0.102, 0.102, 0.12, 32), shadowGap);
+  vent.position.y = 0.43;
+  terminal.add(vent);
+  for (let index = 0; index < 3; index++) {
+    const angle = index * Math.PI * 2 / 3;
+    const support = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.12, 8), steel));
+    support.position.set(Math.cos(angle) * 0.12, 0.43, Math.sin(angle) * 0.12);
+    terminal.add(support);
+  }
+  const cap = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.2, 0.115, 32), rimSteel));
+  cap.name = 'silver_rain_cap';
+  cap.position.y = 0.55;
+  terminal.add(cap);
+  const capLip = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.025, 32), steel));
+  capLip.position.y = 0.497;
+  terminal.add(capLip);
+  return terminal;
+}
+
 /** Smoke outlets and stove connections follow the saved floor-plan positions. */
 export function buildHearthFlues(
   items: HearthItem[],
@@ -166,6 +202,7 @@ export function buildHearthFlues(
       const from = new THREE.Vector3(stack.x, topY, stack.z);
       const to = new THREE.Vector3(stack.x, Math.max(topY + 0.35, houseHeightM + 0.7), stack.z);
       group.add(pipeBetween(from, to, `chimney_roof_exit_${stack.id}`));
+      group.add(buildSilverRoofTerminal(stack.x, stack.z, to.y, stack.id));
     }
   }
 
