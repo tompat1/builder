@@ -49,7 +49,10 @@ test('custom chimney height is bounded and its smoke pipe reaches the chosen exi
   assert.ok(roofTerminal);
   assert.ok(roofTerminal.getObjectByName('silver_pipe_sleeve'));
   assert.ok(roofTerminal.getObjectByName('silver_rain_cap'));
-  assert.ok(new THREE.Box3().setFromObject(roofTerminal).max.y > new THREE.Box3().setFromObject(roofFlues.getObjectByName('chimney_roof_exit_stack')).max.y);
+  assert.ok(Math.abs(
+    new THREE.Box3().setFromObject(roofTerminal).max.y
+      - new THREE.Box3().setFromObject(roofFlues.getObjectByName('chimney_roof_exit_stack')).max.y
+  ) < 0.001);
   assert.equal(wallFlues.getObjectByName('chimney_silver_roof_terminal_stack'), undefined);
 });
 
