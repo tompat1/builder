@@ -70,6 +70,9 @@
         id="btn-account-mobile"
         type="button"
         class="grid h-11 w-11 place-items-center rounded-full border border-[#173D35]/15 bg-white text-[#173D35] hover:bg-[#173D35]/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF5A00]"
+        :aria-expanded="accountMenu?.open ?? false"
+        :aria-controls="accountMenu?.open ? 'account-popover' : undefined"
+        aria-haspopup="dialog"
         :aria-label="session.user?.name || t('account.login')"
         :title="session.user?.name || t('account.login')"
         @click="openAccount"
@@ -379,7 +382,7 @@ const session = useSessionStore();
 const router = useRouter();
 const housesOpen = ref(false);
 const githubBusy = ref(false);
-const accountMenu = ref<{ openAt: (anchor?: HTMLElement | null) => void } | null>(null);
+const accountMenu = ref<{ openAt: (anchor?: HTMLElement | null) => void; open: boolean } | null>(null);
 const { t, locale, catalog, money, delta } = useLabels();
 const showPriceBreakdown = ref(false);
 
