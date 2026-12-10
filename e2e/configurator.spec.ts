@@ -69,6 +69,105 @@ test.describe("3D Modular House Configurator", () => {
     }
   });
 
+  for (const view of ["interior", "loft"] as const) {
+    for (const cursor of ["orbit", "pan"] as const) {
+      test(`drags a ${view} room with the ${cursor} cursor`, async ({ page, isMobile }) => {
+        test.skip(isMobile, "The desktop room has a stable canvas drag target");
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.evaluate(() => {
+          localStorage.setItem("builder.onboarding", "seen");
+          localStorage.setItem("builder.cookies.consent", "essential");
+          localStorage.setItem("builder.sound.consent", "denied");
+        });
+        await page.reload();
+        const moodClose = page.locator("#btn-mood-close");
+        if (await moodClose.isVisible()) await moodClose.click();
+        await page.evaluate((targetView) => {
+          const stage = document.querySelector("#house-stage") as HTMLElement & {
+            __vueParentComponent?: { setupState?: { store?: {
+              selectLoft: (id: string) => void;
+              selectCategory: (category: string) => void;
+              placedRooms: Record<string, unknown>;
+              commitRooms: () => void;
+            } } };
+          };
+          const store = stage.__vueParentComponent?.setupState?.store;
+          if (!store) throw new Error("Builder store unavailable");
+          if (targetView === "loft") store.selectLoft("sleeping");
+          store.selectCategory(targetView);
+          store.placedRooms.bedroom_1 = {
+            type: "bedroom", w: targetView === "loft" ? 1.5 : 2,
+            d: targetView === "loft" ? 1.5 : 2,
+            x: -1, z: 0, y: targetView === "loft" ? 2.8 : 0.3,
+            wallsVisible: true
+          };
+          store.commitRooms();
+        }, view);
+        if (cursor === "pan") await page.locator("#btn-tool-cursor-mode").click();
+        await page.waitForTimeout(1200);
+
+        const roomPosition = () => page.evaluate(() => {
+          const stage = document.querySelector("#house-stage") as HTMLElement & {
+            __vueParentComponent?: { setupState?: { store?: {
+              placedRooms: Record<string, { x: number; z: number }>;
+              isDragging: boolean;
+            } } };
+          };
+          const store = stage.__vueParentComponent?.setupState?.store;
+          const room = store?.placedRooms.bedroom_1;
+          return room ? { x: room.x, z: room.z, dragging: store?.isDragging } : null;
+        });
+        const before = await roomPosition();
+        expect(before).not.toBeNull();
+        const start = view === "loft" ? { x: 550, y: 210 } : { x: 400, y: 250 };
+        const end = view === "loft" ? { x: 550, y: 290 } : { x: 460, y: 290 };
+        await page.mouse.move(start.x, start.y);
+        await page.mouse.down();
+        await expect.poll(async () => (await roomPosition())?.dragging).toBe(true);
+        await page.mouse.move(end.x, end.y, { steps: 10 });
+        await page.mouse.up();
+        await expect.poll(async () => {
+          const room = await roomPosition();
+          return room && { x: room.x, z: room.z };
+        }).not.toEqual({ x: before!.x, z: before!.z });
+      });
+    }
+  }
+
+  for (const cursor of ["orbit", "pan"] as const) {
+    test(`drags staged furniture with the ${cursor} cursor`, async ({ page, isMobile }) => {
+      test.skip(isMobile, "The desktop table has a stable canvas drag target");
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => {
+        localStorage.setItem("builder.onboarding", "seen");
+        localStorage.setItem("builder.cookies.consent", "essential");
+        localStorage.setItem("builder.sound.consent", "denied");
+      });
+      await page.reload();
+      const moodClose = page.locator("#btn-mood-close");
+      if (await moodClose.isVisible()) await moodClose.click();
+      await page.locator("#toggle-insida").click();
+      if (cursor === "pan") await page.locator("#btn-tool-cursor-mode").click();
+      await page.waitForTimeout(1200);
+      await page.mouse.move(900, 450);
+      await page.mouse.down();
+      const furnitureState = () => page.evaluate(() => {
+        const stage = document.querySelector("#house-stage") as HTMLElement & {
+          __vueParentComponent?: { setupState?: { store?: {
+            isDragging: boolean;
+            furnitureOverrides: Record<string, { x: number; z: number }>;
+          } } };
+        };
+        const store = stage.__vueParentComponent?.setupState?.store;
+        return { dragging: store?.isDragging, table: store?.furnitureOverrides.living_table ?? null };
+      });
+      await expect.poll(async () => (await furnitureState()).dragging).toBe(true);
+      await page.mouse.move(850, 500, { steps: 10 });
+      await page.mouse.up();
+      await expect.poll(async () => (await furnitureState()).table).not.toBeNull();
+    });
+  }
+
   test("supports material selection with Wood as default in the first right panel", async ({ page }) => {
     // Ensure size category (first panel) is open
     await page.locator("#category-size").click();

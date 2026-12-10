@@ -1586,7 +1586,8 @@ export class HouseScene {
       this.renderer.domElement.style.cursor = 'grabbing';
       return;
     }
-    if (!this.draggingGardenItem && this.currentConfig.cameraNavMode === 'pan' && this.currentConfig.interactionMode === 'default'
+    if (!this.draggingGardenItem && !this.draggingFurniture && !this.draggingRoom && !this.draggingFixture
+      && this.currentConfig.cameraNavMode === 'pan' && this.currentConfig.interactionMode === 'default'
       && !this.walkthrough?.active && !this.measuring && !this.painting && !this.currentConfig.framingWalkthrough) {
       const cursor = this.currentConfig.isFullscreen && this.doorSlotAt(e.clientX, e.clientY) ? 'pointer' : 'grab';
       this.container.style.cursor = cursor;
@@ -2178,23 +2179,6 @@ export class HouseScene {
       this.measureDown = e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
       return;
     }
-    if (this.currentConfig.cameraNavMode === 'pan' && this.currentConfig.interactionMode === 'default'
-      && !this.walkthrough?.active && !this.painting && !this.currentConfig.framingWalkthrough) {
-      const doorSlot = this.currentConfig.isFullscreen ? this.doorSlotAt(e.clientX, e.clientY) : null;
-      if (doorSlot) {
-        this.fullscreenDoorClickDown = { x: e.clientX, y: e.clientY, pointerId: e.pointerId, slotId: doorSlot };
-        return;
-      }
-      if (e.pointerType === 'touch' && !e.isPrimary) {
-        this.handClickDown = null;
-        return;
-      }
-      if (this.tryStartGardenItemDrag(e)) return;
-      this.handClickDown = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
-      this.container.style.cursor = 'grabbing';
-      this.renderer.domElement.style.cursor = 'grabbing';
-      return;
-    }
     if (!this.painting && this.fixturePickMeshes.length > 0 && e.button === 0) {
       const rect = this.container.getBoundingClientRect();
       this.mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -2206,7 +2190,6 @@ export class HouseScene {
         const fixtureId = hit.userData.fixtureId as string | undefined;
         if (fixtureId) {
           this.selectFixture(fixtureId);
-          if (!e.shiftKey) return;
           const groundMounted = fixtureId.startsWith('garden-') || fixtureId.startsWith('terrace-deck-');
           const normal = groundMounted
             ? new THREE.Vector3(0, 1, 0)
@@ -2425,7 +2408,6 @@ export class HouseScene {
       if (furnGroup) {
         const fid = String(furnGroup.userData.furnitureId);
         this.selectedFurnitureId = fid;
-        if (!e.shiftKey) return;
         const size = (furnGroup.userData.furnitureSize as { w: number; d: number } | undefined) ?? { w: 0.8, d: 0.8 };
         const pt = this.roomPointAt(e.clientX, e.clientY, furnGroup.position.y);
         if (pt) {
@@ -2470,7 +2452,6 @@ export class HouseScene {
         if (roomGroup && roomGroup.userData.type === 'room_zone') {
           const { roomId } = roomGroup.userData;
           this.onRoomSelect?.(roomId);
-          if (!e.shiftKey) return;
           const plan = this.roomPlan(roomGroup);
 
           const pt = this.roomPointAt(e.clientX, e.clientY, roomGroup.position.y);
@@ -2497,6 +2478,23 @@ export class HouseScene {
           }
         }
       }
+    }
+
+    if (this.currentConfig.cameraNavMode === 'pan' && this.currentConfig.interactionMode === 'default'
+      && !this.walkthrough?.active && !this.painting && !this.currentConfig.framingWalkthrough) {
+      const doorSlot = this.currentConfig.isFullscreen ? this.doorSlotAt(e.clientX, e.clientY) : null;
+      if (doorSlot) {
+        this.fullscreenDoorClickDown = { x: e.clientX, y: e.clientY, pointerId: e.pointerId, slotId: doorSlot };
+        return;
+      }
+      if (e.pointerType === 'touch' && !e.isPrimary) {
+        this.handClickDown = null;
+        return;
+      }
+      this.handClickDown = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+      this.container.style.cursor = 'grabbing';
+      this.renderer.domElement.style.cursor = 'grabbing';
+      return;
     }
 
     if (this.currentConfig.framingWalkthrough) {
