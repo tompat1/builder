@@ -205,17 +205,26 @@ test.describe("3D Modular House Configurator", () => {
     await expect.poll(async () => (await items())[0]?.flueExit).toBe('wall');
     await page.waitForTimeout(1200);
 
-    const before = await items();
-    await page.mouse.move(600, 515);
-    await page.mouse.down();
-    console.log('hearth drag debug', await page.evaluate(() => { const s = (window as any).__houseScene; return { dragging: !!s?.draggingHearthItem, hand: !!s?.handClickDown, hearthModels: s?.hearthGroup?.children?.length, outside: s?.outsideShell?.(), loft: s?.currentConfig?.loftView, interaction: s?.currentConfig?.interactionMode }; }));
-    await page.mouse.move(560, 500, { steps: 10 });
-    await page.mouse.up();
-    await expect.poll(async () => JSON.stringify([...(await items()).slice(0, 1).map(({ x, z }) => [x, z])])).not.toBe(JSON.stringify([[before[0].x, before[0].z]]));
+    const hearthScreenPoint = (index: number, heightM: number) => page.evaluate(({ index, heightM }) => {
+      const scene = (window as any).__houseScene;
+      const model = scene.hearthGroup.children[index];
+      const point = model.position.clone().setY(0.3 + heightM).project(scene.camera);
+      const rect = scene.container.getBoundingClientRect();
+      return { x: rect.left + (point.x + 1) * rect.width / 2, y: rect.top + (1 - point.y) * rect.height / 2 };
+    }, { index, heightM });
 
-    await page.mouse.move(740, 480);
+    const before = await items();
+    const stackPoint = await hearthScreenPoint(0, 3.3);
+    await page.mouse.move(stackPoint.x, stackPoint.y);
     await page.mouse.down();
-    await page.mouse.move(780, 520, { steps: 10 });
+    await page.mouse.move(stackPoint.x - 50, stackPoint.y + 35, { steps: 10 });
+    await page.mouse.up();
+    await expect.poll(async () => (await items())[0]?.x).not.toBe(before[0].x);
+
+    const burnerPoint = await hearthScreenPoint(1, 0.98);
+    await page.mouse.move(burnerPoint.x, burnerPoint.y);
+    await page.mouse.down();
+    await page.mouse.move(burnerPoint.x + 40, burnerPoint.y + 40, { steps: 10 });
     await page.mouse.up();
     await expect.poll(async () => (await items())[1]?.x).not.toBe(before[1].x);
 
