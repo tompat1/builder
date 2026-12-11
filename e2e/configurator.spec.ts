@@ -367,6 +367,52 @@ test.describe("3D Modular House Configurator", () => {
     await page.locator("#btn-tool-undo").click();
     await expect(shower).toBeVisible();
     await expect.poll(async () => (await fixtures()).length).toBe(5);
+
+    await page.evaluate(() => {
+      const stage = document.querySelector("#house-stage") as HTMLElement & {
+        __vueParentComponent?: { setupState?: { store?: {
+          dimensions: { width: number; depth: number };
+          placedRooms: Record<string, unknown>;
+          commitRooms: () => void;
+        } } };
+      };
+      const store = stage.__vueParentComponent?.setupState?.store;
+      if (!store) throw new Error("Builder store unavailable");
+      const w = 2.2;
+      const d = 2.2;
+      store.placedRooms["e2e-bathroom"] = {
+        type: "bathroom",
+        w,
+        d,
+        x: store.dimensions.width / 2000 - 0.17 - w / 2,
+        y: 0.3,
+        z: -store.dimensions.depth / 2000 + 0.17 + d / 2,
+        wallsVisible: true,
+        doorSide: "front"
+      };
+      store.commitRooms();
+    });
+    const saunaDoorAlignment = await page.evaluate(() => {
+      const scene = (window as any).__houseScene;
+      const room = scene?.interiorGroup?.children.find((child: any) => child.userData.roomId === "e2e-bathroom");
+      const door = room?.children.find((child: any) =>
+        child.userData.bathroomFixtureTemplate && child.userData.bathroomFixtureType === "sauna-door"
+      );
+      const stagedDoors = scene?.walkthroughFurniture?.children.filter((child: any) =>
+        child.userData.furnitureId === "bathroom:e2e-bathroom:sauna-door"
+      );
+      return {
+        wall: room?.userData.bathroomSaunaDoorWall,
+        openSides: room?.userData.openSides,
+        doorZ: door?.position.z,
+        doorCount: stagedDoors?.length
+      };
+    });
+    expect(saunaDoorAlignment?.wall).toBe("right");
+    expect(saunaDoorAlignment?.openSides.right).toBe(true);
+    expect(saunaDoorAlignment?.openSides.back).toBe(true);
+    expect(saunaDoorAlignment?.doorZ).toBeCloseTo(-0.05);
+    expect(saunaDoorAlignment?.doorCount).toBe(1);
   });
 
   test("places and moves the original chimney stack and wood burner", async ({ page, isMobile }) => {

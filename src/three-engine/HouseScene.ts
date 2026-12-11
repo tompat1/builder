@@ -11605,6 +11605,7 @@ export class HouseScene {
     const bathroomDoorSide = doorSide ?? doorSideOverride ?? 'front';
     const bathroomWindowWall = oppositeRoomWall(bathroomDoorSide);
     const saunaDoorWall = rightWallFromDoorway(bathroomDoorSide);
+    const saunaDoorCenter = wallRuns[saunaDoorWall].center;
     const showerWall = leftWallFromDoorway(bathroomDoorSide);
     const entryDoorOffset = (side: RoomDoorSide) =>
       roomType === 'bathroom' && doorSide === side ? doorwayOffsetTowardLeft(bathroomDoorSide) : 0;
@@ -11758,10 +11759,10 @@ export class HouseScene {
     }
     if (roomType === 'bathroom' && saunaDoorWall !== doorSide) {
       const saunaDoorBlock: Record<RoomDoorSide, RoomBounds> = {
-        front: { minX: -0.46, maxX: 0.46, minZ: d / 2 - 0.62, maxZ: d / 2 },
-        back: { minX: -0.46, maxX: 0.46, minZ: -d / 2, maxZ: -d / 2 + 0.62 },
-        left: { minX: -w / 2, maxX: -w / 2 + 0.62, minZ: -0.46, maxZ: 0.46 },
-        right: { minX: w / 2 - 0.62, maxX: w / 2, minZ: -0.46, maxZ: 0.46 }
+        front: { minX: saunaDoorCenter - 0.46, maxX: saunaDoorCenter + 0.46, minZ: d / 2 - 0.62, maxZ: d / 2 },
+        back: { minX: saunaDoorCenter - 0.46, maxX: saunaDoorCenter + 0.46, minZ: -d / 2, maxZ: -d / 2 + 0.62 },
+        left: { minX: -w / 2, maxX: -w / 2 + 0.62, minZ: saunaDoorCenter - 0.46, maxZ: saunaDoorCenter + 0.46 },
+        right: { minX: w / 2 - 0.62, maxX: w / 2, minZ: saunaDoorCenter - 0.46, maxZ: saunaDoorCenter + 0.46 }
       };
       fixtureDoors.push(saunaDoorBlock[saunaDoorWall]);
     }
@@ -11802,10 +11803,10 @@ export class HouseScene {
       const saunaDoorHeight = Math.min(2, height - 0.1);
       if (saunaDoorHeight >= 1.35) {
         const saunaDoorPosition: Record<RoomDoorSide, { x: number; z: number; yaw: number }> = {
-          front: { x: 0, z: d / 2 - wallThick / 2, yaw: Math.PI },
-          back: { x: 0, z: -d / 2 + wallThick / 2, yaw: 0 },
-          left: { x: -w / 2 + wallThick / 2, z: 0, yaw: Math.PI / 2 },
-          right: { x: w / 2 - wallThick / 2, z: 0, yaw: -Math.PI / 2 }
+          front: { x: saunaDoorCenter, z: d / 2 - wallThick / 2, yaw: Math.PI },
+          back: { x: saunaDoorCenter, z: -d / 2 + wallThick / 2, yaw: 0 },
+          left: { x: -w / 2 + wallThick / 2, z: saunaDoorCenter, yaw: Math.PI / 2 },
+          right: { x: w / 2 - wallThick / 2, z: saunaDoorCenter, yaw: -Math.PI / 2 }
         };
         const position = saunaDoorPosition[saunaDoorWall];
         addMovableBathroomFixture(
