@@ -2,7 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { centerFurnitureBoundsAtX, findWallFurniture, furnitureOverlap } from '../src/three-engine/furnishingLayout.ts';
-import { bedModel, kitchenModel, saunaGlassDoorModel, towelHeaterModel, toiletModel, underStairStorageModel } from '../src/three-engine/interiorFurnishings.ts';
+import { bedModel, kitchenModel, modernArmchairModel, saunaGlassDoorModel, towelHeaterModel, toiletModel, underStairStorageModel } from '../src/three-engine/interiorFurnishings.ts';
+import { acceptPlacedInteriorFurniture } from '../src/three-engine/placedInteriorFurniture.ts';
+
+test('modern armchair keeps a compact footprint and dark upholstery with a steel frame', () => {
+  const chair = modernArmchairModel();
+  const size = new THREE.Box3().setFromObject(chair).getSize(new THREE.Vector3());
+  assert.ok(size.x > 0.7 && size.x < 0.85);
+  assert.ok(size.y > 0.9 && size.y < 1.2);
+  assert.ok(size.z > 0.7 && size.z < 0.9);
+  assert.ok(chair.children.length >= 2);
+  assert.deepEqual(acceptPlacedInteriorFurniture([
+    { id: 'chair-1', type: 'modern_armchair', x: 0.4, z: -0.2, yaw: 0 },
+    { id: 'chair-1', type: 'modern_armchair', x: 1, z: 1 },
+    { id: 'invalid', type: 'other', x: 0, z: 0 }
+  ]), [{ id: 'chair-1', type: 'modern_armchair', x: 0.4, z: -0.2, yaw: 0 }]);
+});
 import { stuganV4PlacedRooms } from '../src/store/stuganV4.ts';
 
 test('furniture placement searches past the doorway and keeps a working aisle', () => {

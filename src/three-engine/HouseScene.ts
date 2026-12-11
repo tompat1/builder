@@ -137,7 +137,8 @@ import {
   type CornerSide
 } from './windowFit';
 import { doorwayOffsetTowardLeft, fitRoom, innerHalf, leftWallFromDoorway, oppositeRoomWall, rightWallFromDoorway, roomDoorClearance, roomDoorSide, roomFootprint, roomWallRuns, shellSides, SHELL_TOUCH, bedroomBedPlacement, type RoomBox, type RoomDoorSide, type ShellSides, type RoomBounds } from './roomWalls';
-import { bathroomTileModel, bedModel, coffeeTableModel, kitchenModel, rugModel, saunaGlassDoorModel, seatingModel, showerModel, towelHeaterModel, toiletModel, underStairStorageModel, vanityModel } from './interiorFurnishings';
+import { bathroomTileModel, bedModel, coffeeTableModel, kitchenModel, modernArmchairModel, rugModel, saunaGlassDoorModel, seatingModel, showerModel, towelHeaterModel, toiletModel, underStairStorageModel, vanityModel } from './interiorFurnishings';
+import type { PlacedInteriorFurniture } from './placedInteriorFurniture';
 import { centerFurnitureBoundsAtX, findWallFurniture, type FurniturePlacement, type FurnitureWall } from './furnishingLayout';
 import {
   CONCRETE_WALL_THICK_M,
@@ -235,6 +236,7 @@ export interface SceneConfig {
   /** User-adjusted interior furniture placements (house-local x, z, yaw). */
   furnitureOverrides?: Record<string, { x: number; z: number; yaw: number }>;
   removedFurnitureIds?: string[];
+  placedInteriorFurniture?: PlacedInteriorFurniture[];
   hearthItems?: HearthItem[];
   gardenPlot?: GardenPlotConfig;
   gardenGround?: GardenGroundSurface;
@@ -760,6 +762,7 @@ export class HouseScene {
       roofCovering: initialConfig?.roofCovering ?? 'felt',
       hasLoft: initialConfig?.hasLoft ?? false,
       stageWalkthroughHome: initialConfig?.stageWalkthroughHome ?? true,
+      placedInteriorFurniture: initialConfig?.placedInteriorFurniture ?? [],
       hearthItems: initialConfig?.hearthItems ?? [],
       loftPlacement: initialConfig?.loftPlacement ?? 'vanster',
       loftAreaSqMeters: initialConfig?.loftAreaSqMeters ?? 10.95,
@@ -10550,11 +10553,12 @@ export class HouseScene {
       return;
     }
     if (
-      (config.furnitureOverrides !== undefined || config.removedFurnitureIds !== undefined)
-      && Object.keys(config).every((key) => key === 'furnitureOverrides' || key === 'removedFurnitureIds')
+      (config.furnitureOverrides !== undefined || config.removedFurnitureIds !== undefined || config.placedInteriorFurniture !== undefined)
+      && Object.keys(config).every((key) => key === 'furnitureOverrides' || key === 'removedFurnitureIds' || key === 'placedInteriorFurniture')
     ) {
       if (config.furnitureOverrides !== undefined) this.currentConfig.furnitureOverrides = config.furnitureOverrides;
       if (config.removedFurnitureIds !== undefined) this.currentConfig.removedFurnitureIds = config.removedFurnitureIds;
+      if (config.placedInteriorFurniture !== undefined) this.currentConfig.placedInteriorFurniture = config.placedInteriorFurniture;
       if (!this.draggingFurniture) this.stageWalkthroughFurniture();
       this.requestRender();
       return;
@@ -11043,6 +11047,7 @@ export class HouseScene {
     disposeGroupChildren(this.walkthroughFurniture);
     if (!this.currentConfig.stageWalkthroughHome) {
       this.stageBathroomFurniture();
+      this.stagePlacedInteriorFurniture();
       this.finishFurnitureStaging();
       return {};
     }
@@ -11477,6 +11482,7 @@ export class HouseScene {
       }
     }
     this.stageBathroomFurniture();
+    this.stagePlacedInteriorFurniture();
     this.finishFurnitureStaging();
     return { living, loftBed };
   }
@@ -11527,6 +11533,22 @@ export class HouseScene {
         model.rotation.y = override?.yaw ?? room.rotation.y + template.rotation.y;
         this.walkthroughFurniture.add(model);
       }
+    }
+  }
+
+  private stagePlacedInteriorFurniture() {
+    const overrides = this.currentConfig.furnitureOverrides ?? {};
+    for (const item of this.currentConfig.placedInteriorFurniture ?? []) {
+      if (item.type !== 'modern_armchair') continue;
+      const model = modernArmchairModel();
+      const override = overrides[item.id];
+      model.userData.furnitureId = item.id;
+      model.userData.furnitureLabelKey = 'interior.furnitureModernArmchair';
+      model.userData.furnitureCategory = 'home';
+      model.userData.furnitureSize = { w: 0.79, d: 0.82 };
+      model.position.set(override?.x ?? item.x, INTERIOR_FLOOR_TOP, override?.z ?? item.z);
+      model.rotation.y = override?.yaw ?? item.yaw;
+      this.walkthroughFurniture.add(model);
     }
   }
 

@@ -743,6 +743,7 @@ onMounted(() => {
       stageWalkthroughHome: !['size-sauna', 'size-shed', 'size-garage'].includes(store.selectedSizeId),
       furnitureOverrides: store.furnitureOverrides,
       removedFurnitureIds: store.removedFurnitureIds,
+      placedInteriorFurniture: store.placedInteriorFurniture,
       hearthItems: store.hearthItems,
       gardenPlot: store.gardenPlot,
       gardenGround: store.gardenGround,
@@ -1193,9 +1194,9 @@ watch(
 
 // Watch dimensions & wall thickness
 watch(
-  [() => store.furnitureOverrides, () => store.removedFurnitureIds] as const,
-  ([furnitureOverrides, removedFurnitureIds]) => {
-    engine?.updateConfig({ furnitureOverrides, removedFurnitureIds });
+  [() => store.furnitureOverrides, () => store.removedFurnitureIds, () => store.placedInteriorFurniture] as const,
+  ([furnitureOverrides, removedFurnitureIds, placedInteriorFurniture]) => {
+    engine?.updateConfig({ furnitureOverrides, removedFurnitureIds, placedInteriorFurniture });
   },
   { deep: true }
 );

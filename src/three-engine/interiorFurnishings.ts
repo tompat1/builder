@@ -10,6 +10,7 @@ const finishes = {
   ceramic: ['#fff8ec', 0.32, 0],
   steel: ['#a8b1b1', 0.34, 0.62],
   dark: ['#333536', 0.55, 0.12],
+  charcoal: ['#353739', 0.93, 0],
   hob: ['#23282a', 0.25, 0.22],
   linen: ['#e9dfcf', 0.95, 0],
   sand: ['#c5ad92', 0.95, 0],
@@ -375,6 +376,23 @@ export function seatingModel(width: number, depth: number, armchair = false) {
     model.box('linen', [0.29, 0.29, 0.12], [width * 0.25, 0.592, -depth * 0.1], 0.059, [-0.16, -0.13, -0.19]);
   }
   return model.finish(armchair ? 'Upholstered armchair' : 'Two-seat sofa');
+}
+
+/** Dark upholstered lounge chair with a slender brushed-steel arm and leg frame. */
+export function modernArmchairModel() {
+  const model = new FurnitureModel();
+  model.box('charcoal', [0.66, 0.2, 0.62], [0, 0.43, 0.03], 0.075);
+  model.box('charcoal', [0.66, 0.65, 0.14], [0, 0.74, -0.29], 0.065, [-0.28, 0, 0]);
+  model.box('charcoal', [0.6, 0.055, 0.57], [0, 0.31, 0.02], 0.025);
+  for (const sign of [-1, 1]) {
+    const x = sign * 0.365;
+    // Each arm bends down into the front leg; the rear leg stays visually light.
+    model.tube('steel', [[x, 0.02, 0.31], [x, 0.46, 0.31], [x, 0.66, 0.27], [x, 0.69, 0.12], [x, 0.68, -0.33]], 0.014);
+    model.tube('steel', [[x, 0.02, -0.34], [x, 0.37, -0.34], [x, 0.66, -0.33]], 0.013);
+    model.tube('steel', [[x, 0.33, -0.33], [x, 0.33, 0.3]], 0.012);
+    for (const z of [-0.34, 0.31]) model.cylinder('steel', 0.022, 0.022, 0.013, [x, 0.0065, z]);
+  }
+  return model.finish('Modern charcoal and steel armchair');
 }
 
 export function coffeeTableModel() {

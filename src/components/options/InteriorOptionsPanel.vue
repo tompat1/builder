@@ -322,6 +322,14 @@
           <h4 class="text-xs font-bold uppercase tracking-wider text-slate-800"><Cms k="interior.furnitureTitle" /></h4>
           <p class="mt-1 text-[11px] leading-relaxed text-slate-500"><Cms k="interior.furnitureHint" /></p>
         </div>
+        <button
+          id="interior-add-modern-armchair"
+          type="button"
+          class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-left text-xs font-bold text-slate-800 transition-colors hover:border-emerald-700 hover:text-emerald-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700"
+          @click="store.addModernArmchair()"
+        >
+          + {{ t('interior.addModernArmchair') }}
+        </button>
         <p v-if="store.interiorFurnitureItems.length === 0" class="text-[11px] text-slate-500">
           <Cms k="interior.furnitureEmpty" />
         </p>

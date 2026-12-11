@@ -95,6 +95,7 @@ import {
   type HouseLightsConfig
 } from '../outside/houseLights';
 import { acceptPlacedRooms, type PlacedRoom } from '../three-engine/roomWalls';
+import { acceptPlacedInteriorFurniture, type PlacedInteriorFurniture } from '../three-engine/placedInteriorFurniture';
 import {
   acceptHearthItems,
   CHIMNEY_HEIGHT_LIMITS,
@@ -917,6 +918,7 @@ export const useConfigStore = defineStore('config', () => {
   const placedRooms = ref<Record<string, PlacedRoom>>({});
   const furnitureOverrides = ref<Record<string, FurnitureOverride>>({});
   const removedFurnitureIds = ref<string[]>([]);
+  const placedInteriorFurniture = ref<PlacedInteriorFurniture[]>([]);
   const interiorFurnitureItems = ref<InteriorFurnitureItem[]>([]);
   const selectedInteriorFurnitureId = ref<string | null>(null);
   const hearthItems = ref<HearthItem[]>([]);
@@ -1155,6 +1157,7 @@ export const useConfigStore = defineStore('config', () => {
       placedRooms: placedRooms.value,
       furnitureOverrides: furnitureOverrides.value,
       removedFurnitureIds: removedFurnitureIds.value,
+      placedInteriorFurniture: placedInteriorFurniture.value,
       hearthItems: hearthItems.value,
       gardenPlot: gardenPlot.value,
       gardenGround: gardenGround.value,
@@ -1333,6 +1336,7 @@ export const useConfigStore = defineStore('config', () => {
       removedFurnitureIds.value = Array.isArray(data.removedFurnitureIds)
         ? data.removedFurnitureIds.filter((id: unknown): id is string => typeof id === 'string')
         : [];
+      placedInteriorFurniture.value = acceptPlacedInteriorFurniture(data.placedInteriorFurniture);
       selectedInteriorFurnitureId.value = null;
       interiorFurnitureItems.value = [];
       hearthItems.value = acceptHearthItems(data.hearthItems);
@@ -1540,6 +1544,16 @@ export const useConfigStore = defineStore('config', () => {
     selectedInteriorFurnitureId.value = id && interiorFurnitureItems.value.some((item) => item.id === id) ? id : null;
   };
 
+  const addModernArmchair = () => {
+    const id = `modern_armchair_${Date.now().toString(36)}_${placedInteriorFurniture.value.length}`;
+    placedInteriorFurniture.value = [...placedInteriorFurniture.value, {
+      id, type: 'modern_armchair', x: Math.min(1, placedInteriorFurniture.value.length * 0.25), z: 0, yaw: 0
+    }];
+    selectedInteriorFurnitureId.value = id;
+    saveSnapshot();
+    return id;
+  };
+
   const rotateInteriorFurniture = (id: string, deltaRad = Math.PI / 4) => {
     const item = interiorFurnitureItems.value.find((entry) => entry.id === id);
     if (!item) return;
@@ -1548,6 +1562,15 @@ export const useConfigStore = defineStore('config', () => {
 
   const removeInteriorFurniture = (id: string) => {
     if (!interiorFurnitureItems.value.some((item) => item.id === id) || removedFurnitureIds.value.includes(id)) return;
+    if (placedInteriorFurniture.value.some((item) => item.id === id)) {
+      placedInteriorFurniture.value = placedInteriorFurniture.value.filter((item) => item.id !== id);
+      const next = { ...furnitureOverrides.value };
+      delete next[id];
+      furnitureOverrides.value = next;
+      if (selectedInteriorFurnitureId.value === id) selectedInteriorFurnitureId.value = null;
+      saveSnapshot();
+      return;
+    }
     removedFurnitureIds.value = [...removedFurnitureIds.value, id];
     if (selectedInteriorFurnitureId.value === id) selectedInteriorFurnitureId.value = null;
     saveSnapshot();
@@ -3927,10 +3950,12 @@ export const useConfigStore = defineStore('config', () => {
     setFurnitureOverride,
     resetFurnitureOverrides,
     removedFurnitureIds,
+    placedInteriorFurniture,
     interiorFurnitureItems,
     selectedInteriorFurnitureId,
     setInteriorFurnitureItems,
     selectInteriorFurniture,
+    addModernArmchair,
     rotateInteriorFurniture,
     removeInteriorFurniture,
     hearthItems,
