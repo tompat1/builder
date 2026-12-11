@@ -29,23 +29,25 @@
           </svg>
         </button>
       </div>
-      <button
-        type="button"
-        id="btn-onboarding"
-        class="mb-2.5 text-[11px] font-semibold text-[#173D35] hover:text-[#222925] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF5A00] rounded"
-        @click="replayOnboarding"
-      >
-        {{ t('onboard.replay') }}
-      </button>
-      <button
-        v-if="trelloConnected"
-        type="button"
-        id="btn-trello-disconnect"
-        class="mb-2.5 text-[11px] font-semibold text-slate-500 hover:text-slate-900"
-        @click="onDisconnectTrello"
-      >
-        {{ t('trello.disconnect') }}
-      </button>
+      <div class="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <button
+          type="button"
+          id="btn-onboarding"
+          class="text-[11px] font-semibold text-[#173D35] hover:text-[#222925] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF5A00] rounded"
+          @click="replayOnboarding"
+        >
+          {{ t('onboard.replay') }}
+        </button>
+        <button
+          v-if="trelloConnected"
+          type="button"
+          id="btn-trello-disconnect"
+          class="text-[11px] font-semibold text-slate-500 hover:text-slate-900"
+          @click="onDisconnectTrello"
+        >
+          {{ t('trello.disconnect') }}
+        </button>
+      </div>
 
       <!-- Status / Notification / Throbber banner -->
       <div v-if="notice || error || (busy && !savingId && !switchingId) || (savingId && savingId === activeId && !name)" class="mb-2.5">
