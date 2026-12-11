@@ -326,42 +326,53 @@
           <Cms k="interior.furnitureEmpty" />
         </p>
         <ul v-else class="divide-y divide-slate-200">
-          <li
-            v-for="item in store.interiorFurnitureItems"
-            :key="item.id"
-            class="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
-          >
-            <button
-              type="button"
-              :id="`interior-furniture-${item.id}`"
-              class="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-left text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
-              :class="store.selectedInteriorFurnitureId === item.id ? 'bg-slate-100 text-slate-950' : ''"
-              :aria-pressed="store.selectedInteriorFurnitureId === item.id"
-              @click="store.selectInteriorFurniture(item.id)"
+          <template v-for="group in furnitureGroups" :key="group.category">
+            <li
+              v-if="group.category === 'bathroom'"
+              id="interior-furniture-group-bathroom"
+              class="border-t border-slate-200 pb-1 pt-3 first:border-t-0 first:pt-0"
             >
-              {{ t(item.labelKey) }}
-            </button>
-            <div class="flex shrink-0 items-center gap-1">
+              <h5 class="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                <Cms k="interior.furnitureBathroomGroup" />
+              </h5>
+            </li>
+            <li
+              v-for="item in group.items"
+              :key="item.id"
+              class="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+            >
               <button
                 type="button"
-                :id="`interior-furniture-rotate-${item.id}`"
-                class="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-[10px] font-semibold text-slate-700 transition-colors hover:border-slate-500 hover:bg-slate-50 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
-                :aria-label="`${t('garden.rotate')} ${t(item.labelKey)} 45°`"
-                @click="store.rotateInteriorFurniture(item.id)"
+                :id="`interior-furniture-${item.id}`"
+                class="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-left text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+                :class="store.selectedInteriorFurnitureId === item.id ? 'bg-slate-100 text-slate-950' : ''"
+                :aria-pressed="store.selectedInteriorFurnitureId === item.id"
+                @click="store.selectInteriorFurniture(item.id)"
               >
-                {{ t('garden.rotate') }} 45°
+                {{ t(item.labelKey) }}
               </button>
-              <button
-                type="button"
-                :id="`interior-furniture-remove-${item.id}`"
-                class="rounded-md border border-rose-200 bg-white px-2 py-1.5 text-[10px] font-semibold text-rose-700 transition-colors hover:border-rose-400 hover:bg-rose-50 hover:text-rose-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-700"
-                :aria-label="`${t('garden.remove')} ${t(item.labelKey)}`"
-                @click="store.removeInteriorFurniture(item.id)"
-              >
-                {{ t('garden.remove') }}
-              </button>
-            </div>
-          </li>
+              <div class="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  :id="`interior-furniture-rotate-${item.id}`"
+                  class="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-[10px] font-semibold text-slate-700 transition-colors hover:border-slate-500 hover:bg-slate-50 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+                  :aria-label="`${t('garden.rotate')} ${t(item.labelKey)} 45°`"
+                  @click="store.rotateInteriorFurniture(item.id)"
+                >
+                  {{ t('garden.rotate') }} 45°
+                </button>
+                <button
+                  type="button"
+                  :id="`interior-furniture-remove-${item.id}`"
+                  class="rounded-md border border-rose-200 bg-white px-2 py-1.5 text-[10px] font-semibold text-rose-700 transition-colors hover:border-rose-400 hover:bg-rose-50 hover:text-rose-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-700"
+                  :aria-label="`${t('garden.remove')} ${t(item.labelKey)}`"
+                  @click="store.removeInteriorFurniture(item.id)"
+                >
+                  {{ t('garden.remove') }}
+                </button>
+              </div>
+            </li>
+          </template>
         </ul>
       </section>
     </template>
@@ -542,6 +553,12 @@ const { t } = useLabels();
 
 const interiorTab = ref<'layout' | 'furniture' | 'plumbing' | 'electrical'>('layout');
 const floorPlanOpen = computed(() => store.floorPlanDone && Object.keys(store.placedRooms).length > 0);
+const furnitureGroups = computed(() => (['home', 'bathroom'] as const)
+  .map((category) => ({
+    category,
+    items: store.interiorFurnitureItems.filter((item) => item.category === category)
+  }))
+  .filter((group) => group.items.length > 0));
 
 function interiorTabClass(id: 'layout' | 'furniture' | 'plumbing' | 'electrical', locked = false) {
   if (locked) {

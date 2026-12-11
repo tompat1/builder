@@ -207,6 +207,71 @@ test.describe("3D Modular House Configurator", () => {
     await expect(sofa).toBeVisible();
   });
 
+  test("lists movable bathroom fixtures under Bathroom with rotation, removal, and undo", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => {
+      localStorage.setItem("builder.onboarding", "seen");
+      localStorage.setItem("builder.cookies.consent", "essential");
+      localStorage.setItem("builder.sound.consent", "denied");
+    });
+    await page.reload();
+    const moodClose = page.locator("#btn-mood-close");
+    if (await moodClose.isVisible()) await moodClose.click();
+    await page.locator("#category-interior").click();
+    await page.evaluate(() => {
+      const stage = document.querySelector("#house-stage") as HTMLElement & {
+        __vueParentComponent?: { setupState?: { store?: {
+          placedRooms: Record<string, unknown>;
+          commitRooms: () => void;
+        } } };
+      };
+      const store = stage.__vueParentComponent?.setupState?.store;
+      if (!store) throw new Error("Builder store unavailable");
+      store.placedRooms["e2e-bathroom"] = {
+        type: "bathroom",
+        w: 2.2,
+        d: 2.2,
+        x: 0,
+        y: 0.3,
+        z: 0,
+        wallsVisible: true
+      };
+      store.commitRooms();
+    });
+    await page.locator("#interior-tab-furniture").click();
+
+    const bathroomGroup = page.locator("#interior-furniture-group-bathroom");
+    const shower = page.locator('[id="interior-furniture-bathroom:e2e-bathroom:shower"]');
+    const fixtures = () => page.evaluate(() => {
+      const stage = document.querySelector("#house-stage") as HTMLElement & {
+        __vueParentComponent?: { setupState?: { store?: {
+          interiorFurnitureItems: { id: string; category: string; yaw: number }[];
+        } } };
+      };
+      return stage.__vueParentComponent?.setupState?.store?.interiorFurnitureItems
+        .filter((item) => item.category === "bathroom") ?? [];
+    });
+
+    await expect(bathroomGroup).toBeVisible();
+    await expect.poll(async () => (await fixtures()).length).toBe(3);
+    await expect(shower).toBeVisible();
+    await shower.click();
+    await expect(shower).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("#interior-furniture-selection-label")).toBeVisible();
+
+    const showerYaw = () => fixtures().then((items) => items.find((item) => item.id === "bathroom:e2e-bathroom:shower")?.yaw ?? null);
+    const before = await showerYaw();
+    expect(before).not.toBeNull();
+    await page.locator('[id="interior-furniture-rotate-bathroom:e2e-bathroom:shower"]').click();
+    await expect.poll(showerYaw).not.toBe(before);
+
+    await page.locator('[id="interior-furniture-remove-bathroom:e2e-bathroom:shower"]').click();
+    await expect(shower).toHaveCount(0);
+    await expect.poll(async () => (await fixtures()).length).toBe(2);
+    await page.locator("#btn-tool-undo").click();
+    await expect(shower).toBeVisible();
+  });
+
   test("places and moves the original chimney stack and wood burner", async ({ page, isMobile }) => {
     test.skip(isMobile, "The desktop floor plan gives both items stable drag targets");
     await page.setViewportSize({ width: 1440, height: 900 });

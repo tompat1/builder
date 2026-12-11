@@ -784,6 +784,7 @@ export interface FurnitureOverride {
 export interface InteriorFurnitureItem extends FurnitureOverride {
   id: string;
   labelKey: string;
+  category: 'home' | 'bathroom';
 }
 
 export function acceptFurnitureOverrides(value: unknown): Record<string, FurnitureOverride> {

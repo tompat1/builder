@@ -335,18 +335,16 @@ const MOVABLE_FURNITURE_LABEL_KEYS = {
   loft_bed: 'interior.furnitureLoftBed'
 } as const;
 
-type MovableFurnitureId = keyof typeof MOVABLE_FURNITURE_LABEL_KEYS;
 type FurnitureInventoryItem = {
-  id: MovableFurnitureId;
-  labelKey: typeof MOVABLE_FURNITURE_LABEL_KEYS[MovableFurnitureId];
+  id: string;
+  labelKey: string;
+  category: 'home' | 'bathroom';
   x: number;
   z: number;
   yaw: number;
 };
 
-function isMovableFurnitureId(value: unknown): value is MovableFurnitureId {
-  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(MOVABLE_FURNITURE_LABEL_KEYS, value);
-}
+type MovableFurnitureId = keyof typeof MOVABLE_FURNITURE_LABEL_KEYS;
 
 interface OutsideAnchor {
   px: number;
@@ -11020,9 +11018,8 @@ export class HouseScene {
   private stageWalkthroughFurniture() {
     disposeGroupChildren(this.walkthroughFurniture);
     if (!this.currentConfig.stageWalkthroughHome) {
-      this.walkthroughFurniture.visible = false;
-      this.setSelectedFurniture(null);
-      this.publishFurnitureInventory();
+      this.stageBathroomFurniture();
+      this.finishFurnitureStaging();
       return {};
     }
 
@@ -11089,6 +11086,7 @@ export class HouseScene {
       const ov = overrides[furnitureId];
       model.userData.furnitureId = furnitureId;
       model.userData.furnitureLabelKey = MOVABLE_FURNITURE_LABEL_KEYS[furnitureId];
+      model.userData.furnitureCategory = 'home';
       model.userData.furnitureSize = { w: sizeW, d: sizeD };
       model.position.set(ov ? ov.x : defaultX, y, ov ? ov.z : defaultZ);
       model.rotation.y = ov ? ov.yaw : defaultYaw;
@@ -11454,6 +11452,57 @@ export class HouseScene {
         if (loftBed) break;
       }
     }
+    this.stageBathroomFurniture();
+    this.finishFurnitureStaging();
+    return { living, loftBed };
+  }
+
+  private stageBathroomFurniture() {
+    const overrides = this.currentConfig.furnitureOverrides ?? {};
+    for (const room of this.interiorGroup.children) {
+      if (room.userData.type !== 'room_zone' || room.userData.roomType !== 'bathroom') continue;
+      const roomId = room.userData.roomId;
+      if (typeof roomId !== 'string' || !roomId) continue;
+      for (const template of room.children) {
+        const fixtureType = template.userData.bathroomFixtureType;
+        const labelKey = template.userData.furnitureLabelKey;
+        const size = template.userData.furnitureSize as { w: number; d: number } | undefined;
+        if (
+          template.userData.bathroomFixtureTemplate !== true
+          || typeof fixtureType !== 'string'
+          || typeof labelKey !== 'string'
+          || !size
+        ) continue;
+
+        const id = `bathroom:${roomId}:${fixtureType}`;
+        const model = template.clone(true) as THREE.Group;
+        model.visible = true;
+        model.traverse((child) => {
+          if (!(child instanceof THREE.Mesh)) return;
+          child.geometry = child.geometry.clone();
+          child.material = Array.isArray(child.material)
+            ? child.material.map((material) => material.clone())
+            : child.material.clone();
+        });
+        delete model.userData.bathroomFixtureTemplate;
+        delete model.userData.bathroomFixtureType;
+        model.userData.furnitureId = id;
+        model.userData.furnitureLabelKey = labelKey;
+        model.userData.furnitureCategory = 'bathroom';
+        model.userData.furnitureSize = { ...size };
+        const override = overrides[id];
+        model.position.set(
+          override?.x ?? room.position.x + template.position.x,
+          room.position.y + template.position.y,
+          override?.z ?? room.position.z + template.position.z
+        );
+        model.rotation.y = override?.yaw ?? room.rotation.y + template.rotation.y;
+        this.walkthroughFurniture.add(model);
+      }
+    }
+  }
+
+  private finishFurnitureStaging() {
     const removedFurnitureIds = new Set(this.currentConfig.removedFurnitureIds ?? []);
     for (const child of [...this.walkthroughFurniture.children]) {
       if (typeof child.userData.furnitureId !== 'string' || !removedFurnitureIds.has(child.userData.furnitureId)) continue;
@@ -11467,7 +11516,6 @@ export class HouseScene {
     this.walkthroughFurniture.visible =
       this.currentConfig.viewMode !== 'blueprint' && !this.currentConfig.framingWalkthrough;
     this.publishFurnitureInventory();
-    return { living, loftBed };
   }
 
   private createRoomGroup(
@@ -11641,6 +11689,23 @@ export class HouseScene {
       fixture.rotation.y = yaw;
       group.add(fixture);
     };
+    const addMovableBathroomFixture = (
+      fixture: THREE.Group,
+      fixtureType: 'shower' | 'vanity' | 'toilet',
+      labelKey: string,
+      width: number,
+      depth: number,
+      x: number,
+      z: number,
+      yaw: number
+    ) => {
+      fixture.userData.bathroomFixtureTemplate = true;
+      fixture.userData.bathroomFixtureType = fixtureType;
+      fixture.userData.furnitureLabelKey = labelKey;
+      fixture.userData.furnitureSize = { w: width, d: depth };
+      fixture.visible = false;
+      addFixture(fixture, x, z, yaw);
+    };
     const inset = wallThick + 0.025;
     const roomBounds = { minX: -w / 2 + inset, maxX: w / 2 - inset, minZ: -d / 2 + inset, maxZ: d / 2 - inset };
     const fixtureDoors: RoomBounds[] = [];
@@ -11664,16 +11729,18 @@ export class HouseScene {
       const fixtureSize = Math.min(0.84, w - inset * 2, d - inset * 2);
       const shower = findWallFurniture(roomBounds, fixtureDoors, fixtureSize, fixtureSize, 0.05, ['left', 'back', 'right', 'front']);
       if (shower && height >= 1.35) {
-        addFixture(showerModel(fixtureSize, fixtureSize, height), shower.x, shower.z, shower.yaw);
+        addMovableBathroomFixture(showerModel(fixtureSize, fixtureSize, height), 'shower', 'interior.furnitureShower', fixtureSize, fixtureSize, shower.x, shower.z, shower.yaw);
         fixtureDoors.push(shower.footprint);
       }
       const vanity = findWallFurniture(roomBounds, fixtureDoors, 0.57, 0.42, 0.13, ['right', 'back', 'left', 'front']);
       if (vanity && height >= 1.08) {
-        addFixture(vanityModel(0.56, 0.38, height), vanity.x, vanity.z, vanity.yaw);
+        addMovableBathroomFixture(vanityModel(0.56, 0.38, height), 'vanity', 'interior.furnitureVanity', 0.57, 0.42, vanity.x, vanity.z, vanity.yaw);
         fixtureDoors.push(vanity.footprint);
       }
       const toilet = findWallFurniture(roomBounds, fixtureDoors, 0.43, 0.65, 0.06, ['back', 'right', 'left', 'front']);
-      if (toilet && height >= 0.82) addFixture(toiletModel(), toilet.x, toilet.z, toilet.yaw);
+      if (toilet && height >= 0.82) {
+        addMovableBathroomFixture(toiletModel(), 'toilet', 'interior.furnitureToilet', 0.43, 0.65, toilet.x, toilet.z, toilet.yaw);
+      }
     } else if (roomType === 'kitchen') {
       const depth = Math.min(0.59, Math.min(w, d) * 0.49);
       for (const width of [Math.min(3.1, w - inset * 2), 1.8, 1.2, 0.7]) {
@@ -11744,8 +11811,7 @@ export class HouseScene {
 
   private refreshStagedFurniture() {
     if (
-      !this.currentConfig.stageWalkthroughHome
-      || this.currentConfig.viewMode === 'blueprint'
+      this.currentConfig.viewMode === 'blueprint'
       || this.currentConfig.framingWalkthrough
     ) {
       this.walkthroughFurniture.visible = false;
@@ -12250,10 +12316,12 @@ export class HouseScene {
   private currentFurnitureInventory(): FurnitureInventoryItem[] {
     return this.walkthroughFurniture.children.flatMap((model) => {
       const id = model.userData.furnitureId;
-      if (!isMovableFurnitureId(id)) return [];
+      const labelKey = model.userData.furnitureLabelKey;
+      if (typeof id !== 'string' || typeof labelKey !== 'string') return [];
       return [{
         id,
-        labelKey: MOVABLE_FURNITURE_LABEL_KEYS[id],
+        labelKey,
+        category: model.userData.furnitureCategory === 'bathroom' ? 'bathroom' : 'home',
         x: model.position.x,
         z: model.position.z,
         yaw: model.rotation.y

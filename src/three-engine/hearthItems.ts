@@ -86,12 +86,62 @@ export function buildHearthItemModel(item: HearthItem, houseHeightM: number): TH
   if (item.type === 'chimney_stack') {
     const { widthM, depthM } = hearthFootprint(item);
     const shaftHeight = chimneyShaftHeight(item, houseHeightM);
-    const plaster = new THREE.MeshStandardMaterial({ color: '#b8afa4', roughness: 0.94 });
+    const mortar = new THREE.MeshStandardMaterial({ color: '#cfc5b8', roughness: 0.96 });
+    const brick = new THREE.MeshStandardMaterial({ color: '#9b503c', roughness: 0.93 });
     const edge = new THREE.MeshStandardMaterial({ color: '#8b8378', roughness: 0.9 });
     const opening = new THREE.MeshStandardMaterial({ color: '#282723', roughness: 0.92 });
-    const shaft = shadow(new THREE.Mesh(new THREE.BoxGeometry(widthM, shaftHeight, depthM), plaster));
+    const shaft = shadow(new THREE.Mesh(new THREE.BoxGeometry(widthM, shaftHeight, depthM), mortar));
+    shaft.name = 'chimney_mortar_core';
     shaft.position.y = shaftHeight / 2;
     group.add(shaft);
+    const brickLength = 0.22;
+    const courseHeight = 0.073;
+    const coursePitch = 0.087;
+    const faceDepth = 0.018;
+    const brickGeometry = new THREE.BoxGeometry(1, 1, 1);
+    const brickCount = Math.ceil(shaftHeight / coursePitch)
+      * (Math.ceil(widthM / brickLength) + Math.ceil(depthM / brickLength) + 4)
+      * 2;
+    const bricks = shadow(new THREE.InstancedMesh(brickGeometry, brick, brickCount));
+    bricks.name = 'chimney_brick_courses';
+    const matrix = new THREE.Matrix4();
+    const position = new THREE.Vector3();
+    const scale = new THREE.Vector3();
+    const color = new THREE.Color();
+    const tones = ['#9b503c', '#a75a42', '#8e4838', '#ad6047'].map((value) => new THREE.Color(value));
+    let instance = 0;
+    const addFaceCourses = (span: number, alongX: boolean, sign: -1 | 1) => {
+      for (let course = 0, y = courseHeight / 2; y < shaftHeight; course++, y += coursePitch) {
+        const height = Math.min(courseHeight, shaftHeight - (y - courseHeight / 2));
+        const offset = course % 2 === 0 ? 0 : brickLength / 2;
+        for (let start = -span / 2 - offset; start < span / 2; start += brickLength) {
+          const end = Math.min(span / 2, start + brickLength);
+          const visibleStart = Math.max(-span / 2, start);
+          const visibleLength = end - visibleStart - 0.006;
+          if (visibleLength <= 0.025) continue;
+          const center = visibleStart + (end - visibleStart) / 2;
+          position.set(
+            alongX ? center : sign * (widthM / 2 + faceDepth / 2 - 0.001),
+            y,
+            alongX ? sign * (depthM / 2 + faceDepth / 2 - 0.001) : center
+          );
+          scale.set(alongX ? visibleLength : faceDepth, height - 0.004, alongX ? faceDepth : visibleLength);
+          matrix.compose(position, new THREE.Quaternion(), scale);
+          bricks.setMatrixAt(instance, matrix);
+          bricks.setColorAt(instance, color.copy(tones[(course + instance) % tones.length]));
+          instance++;
+        }
+      }
+    };
+    addFaceCourses(widthM, true, -1);
+    addFaceCourses(widthM, true, 1);
+    addFaceCourses(depthM, false, -1);
+    addFaceCourses(depthM, false, 1);
+    bricks.count = instance;
+    bricks.instanceMatrix.needsUpdate = true;
+    if (bricks.instanceColor) bricks.instanceColor.needsUpdate = true;
+    bricks.computeBoundingSphere();
+    group.add(bricks);
     const crown = shadow(new THREE.Mesh(new THREE.BoxGeometry(widthM + 0.1, 0.11, depthM + 0.1), edge));
     crown.position.y = shaftHeight + 0.04;
     group.add(crown);

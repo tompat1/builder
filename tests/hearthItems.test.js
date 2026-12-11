@@ -32,6 +32,9 @@ test('chimney stack reaches above the roof and the burner has a selectable model
   assert.equal(burner.userData.interiorItemId, 'burner');
   assert.ok(new THREE.Box3().setFromObject(stack).max.y > 5.1);
   assert.ok(new THREE.Box3().setFromObject(burner).max.y > 1);
+  const brickCourses = stack.getObjectByName('chimney_brick_courses');
+  assert.ok(brickCourses instanceof THREE.InstancedMesh);
+  assert.ok(brickCourses.count > 0);
 });
 
 test('custom chimney height is bounded and its smoke pipe reaches the chosen exit', () => {
