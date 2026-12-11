@@ -454,8 +454,8 @@ export function underStairStorageModel(
       const radius = Math.max(0.022, Math.min(0.048, (h - plinthH - 0.035) / 4.3, (safeDepth - 0.04) / 8));
       const layerPitch = radius * 1.75;
       const rowPitch = radius * 1.75;
-      const layers = Math.max(1, Math.min(3, Math.floor((h - plinthH - radius * 2 - 0.02) / layerPitch) + 1));
-      const rows = Math.max(1, Math.min(4, Math.floor((safeDepth - 0.08 - radius * 2) / rowPitch) + 1));
+      const layers = Math.max(1, Math.floor((h - radius * 2 - 0.02) / layerPitch) + 1);
+      const rows = Math.max(1, Math.floor((safeDepth - 0.08 - radius * 2) / rowPitch) + 1);
       const logLength = Math.max(0.12, Math.min(0.48, w - 0.045));
       const logColors = ['#805638', '#966b45', '#704b33'];
       for (let layer = 0; layer < layers; layer++) {

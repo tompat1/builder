@@ -97,7 +97,10 @@ test('underStairStorageModel fills from the low stair steps flush through the ta
   assert.ok(extBox.max.y <= 2.35 && extBox.max.y >= 2.0, 'Tall extension rises cleanly up to the loft underside');
   const woodLogs = base.getObjectByName('under_stair_wood_logs');
   assert.ok(woodLogs instanceof THREE.InstancedMesh);
-  assert.ok(woodLogs.count > 0);
+  assert.ok(woodLogs.count >= 30, 'Logs fill the available depth and height of the firewood bay');
+  const woodBounds = new THREE.Box3().setFromObject(woodLogs);
+  const compartmentTop = 0.07 + 0.28 + 0.012;
+  assert.ok(compartmentTop - woodBounds.max.y < 0.08, 'Logs reach close to the firewood compartment top');
 });
 
 test('living room furniture prefers solid outer side walls and supports movable overrides in interior mode', async () => {
