@@ -136,6 +136,13 @@ function pipeBetween(from: THREE.Vector3, to: THREE.Vector3, name: string) {
   return pipe;
 }
 
+function curvedPipe(curve: THREE.Curve<THREE.Vector3>, name: string) {
+  const material = new THREE.MeshStandardMaterial({ color: '#222729', metalness: 0.76, roughness: 0.32 });
+  const pipe = shadow(new THREE.Mesh(new THREE.TubeGeometry(curve, 20, 0.075, 20, false), material));
+  pipe.name = name;
+  return pipe;
+}
+
 /** Polished stainless roof terminal, based on the smaller silver fitting in the reference photo. */
 function buildSilverRoofTerminal(x: number, z: number, pipeTopY: number, id: string): THREE.Group {
   const terminal = new THREE.Group();
@@ -220,9 +227,38 @@ export function buildHearthFlues(
     const junctionY = Math.min(2.2, stackTopY - 0.15);
     const burnerTop = new THREE.Vector3(burner.x, burnerTopY, burner.z);
     const riseTop = new THREE.Vector3(burner.x, junctionY, burner.z);
-    if (riseTop.y - burnerTop.y > 0.03) group.add(pipeBetween(burnerTop, riseTop, `burner_riser_${burner.id}`));
     const stackSide = new THREE.Vector3(stack.x, junctionY, stack.z);
-    if (stackSide.distanceTo(riseTop) > 0.12) group.add(pipeBetween(riseTop, stackSide, `burner_to_chimney_${burner.id}`));
+    const horizontal = stackSide.clone().sub(riseTop);
+    horizontal.y = 0;
+    const horizontalDistance = horizontal.length();
+    const verticalRise = junctionY - burnerTopY;
+    if (horizontalDistance <= 0.12) {
+      if (verticalRise > 0.03) group.add(pipeBetween(burnerTop, riseTop, `burner_riser_${burner.id}`));
+      continue;
+    }
+    if (verticalRise <= 0.03) {
+      group.add(pipeBetween(burnerTop, stackSide, `burner_to_chimney_${burner.id}`));
+      continue;
+    }
+
+    const direction = horizontal.normalize();
+    const bendRadius = Math.min(0.24, horizontalDistance * 0.45, verticalRise * 0.45);
+    const bendStart = new THREE.Vector3(burner.x, junctionY - bendRadius, burner.z);
+    const bendEnd = new THREE.Vector3(burner.x, junctionY, burner.z).addScaledVector(direction, bendRadius);
+    const handle = bendRadius * 0.55228475;
+    const curve = new THREE.CubicBezierCurve3(
+      bendStart,
+      bendStart.clone().add(new THREE.Vector3(0, handle, 0)),
+      bendEnd.clone().addScaledVector(direction, -handle),
+      bendEnd
+    );
+    if (bendStart.y - burnerTopY > 0.03) {
+      group.add(pipeBetween(burnerTop, bendStart, `burner_riser_${burner.id}`));
+    }
+    group.add(curvedPipe(curve, `burner_elbow_${burner.id}`));
+    if (bendEnd.distanceTo(stackSide) > 0.12) {
+      group.add(pipeBetween(bendEnd, stackSide, `burner_to_chimney_${burner.id}`));
+    }
   }
   return group;
 }

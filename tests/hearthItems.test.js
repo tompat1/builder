@@ -62,7 +62,16 @@ test('wood burner automatically gets a pipe to the nearest chimney', () => {
     { id: 'far', type: 'chimney_stack', x: -2, z: 0, yaw: 0 },
     { id: 'fire', type: 'wood_burner', x: 0.8, z: 0, yaw: 0 }
   ], 5, 5, 5);
+  const elbow = flues.getObjectByName('burner_elbow_fire');
   const connection = flues.getObjectByName('burner_to_chimney_fire');
+  assert.ok(elbow);
+  assert.ok(elbow.geometry instanceof THREE.TubeGeometry);
+  const path = elbow.geometry.parameters.path;
+  const start = path.getPoint(0);
+  const middle = path.getPoint(0.5);
+  const end = path.getPoint(1);
+  assert.ok(start.y < middle.y && middle.y < end.y);
+  assert.ok(middle.x < start.x && middle.x > end.x);
   assert.ok(connection);
   assert.ok(connection.position.x > 0 && connection.position.x < 0.8);
 });
