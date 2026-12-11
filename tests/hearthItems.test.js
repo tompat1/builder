@@ -32,6 +32,10 @@ test('chimney stack reaches above the roof and the burner has a selectable model
   assert.equal(burner.userData.interiorItemId, 'burner');
   assert.ok(new THREE.Box3().setFromObject(stack).max.y > 5.1);
   assert.ok(new THREE.Box3().setFromObject(burner).max.y > 1);
+  assert.ok(burner.getObjectByName('wood_burner_flame'));
+  const fireLight = burner.getObjectByName('wood_burner_fire_light');
+  assert.ok(fireLight instanceof THREE.PointLight);
+  assert.ok(fireLight.intensity > 0);
   const brickCourses = stack.getObjectByName('chimney_brick_courses');
   assert.ok(brickCourses instanceof THREE.InstancedMesh);
   assert.ok(brickCourses.count > 0);

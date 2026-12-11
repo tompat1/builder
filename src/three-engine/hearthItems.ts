@@ -151,7 +151,12 @@ export function buildHearthItemModel(item: HearthItem, houseHeightM: number): TH
   } else {
     const graphite = new THREE.MeshStandardMaterial({ color: '#383b3c', metalness: 0.65, roughness: 0.36 });
     const trim = new THREE.MeshStandardMaterial({ color: '#171a1b', metalness: 0.6, roughness: 0.42 });
-    const fire = new THREE.MeshStandardMaterial({ color: '#f9771e', emissive: '#ff5a00', emissiveIntensity: 1.3 });
+    const fire = new THREE.MeshStandardMaterial({
+      color: '#ff9d35',
+      emissive: '#ff5a00',
+      emissiveIntensity: 2.4,
+      toneMapped: false
+    });
     const glass = new THREE.MeshStandardMaterial({ color: '#b25b2c', emissive: '#e25c13', emissiveIntensity: 0.38, transparent: true, opacity: 0.72, side: THREE.DoubleSide });
     const body = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.29, 0.9, 32), graphite));
     body.position.y = 0.48;
@@ -160,9 +165,14 @@ export function buildHearthItemModel(item: HearthItem, houseHeightM: number): TH
     top.position.y = 0.95;
     group.add(top);
     const fireGlow = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 8), fire);
+    fireGlow.name = 'wood_burner_flame';
     fireGlow.scale.set(1.05, 0.85, 0.25);
     fireGlow.position.set(0, 0.5, 0.274);
     group.add(fireGlow);
+    const fireLight = new THREE.PointLight('#ff8133', 2.2, 1.7, 1.8);
+    fireLight.name = 'wood_burner_fire_light';
+    fireLight.position.set(0, 0.5, 0.4);
+    group.add(fireLight);
     const window = new THREE.Mesh(new THREE.CylinderGeometry(0.298, 0.298, 0.42, 24, 1, true, -0.72, 1.44), glass);
     window.position.y = 0.58;
     group.add(window);

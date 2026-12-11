@@ -52,6 +52,9 @@ test('underStairStorageModel fills from the low stair steps flush through the ta
   assert.ok(baseBox.min.y >= -1e-6, 'Sits flush on the interior floor');
   assert.ok(extBox.max.x > baseBox.max.x + 0.95, 'Extends full-height cabinets flush toward the bathroom wall');
   assert.ok(extBox.max.y <= 2.35 && extBox.max.y >= 2.0, 'Tall extension rises cleanly up to the loft underside');
+  const woodLogs = base.getObjectByName('under_stair_wood_logs');
+  assert.ok(woodLogs instanceof THREE.InstancedMesh);
+  assert.ok(woodLogs.count > 0);
 });
 
 test('living room furniture prefers solid outer side walls and supports movable overrides in interior mode', async () => {

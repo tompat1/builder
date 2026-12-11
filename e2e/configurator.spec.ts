@@ -43,6 +43,7 @@ test.describe("3D Modular House Configurator", () => {
     await page.locator("#garden-add-planter_box").click();
     const label = page.locator("#garden-selection-label");
     await expect(label).toBeVisible();
+    await expect(label).toHaveCSS("animation-name", /selected-item-label-bob/);
     const gardenPosition = () => page.evaluate(() => {
       const stage = document.querySelector("#house-stage") as HTMLElement & {
         __vueParentComponent?: { setupState?: { store?: { gardenItems: { x: number; z: number }[] } } };
@@ -188,6 +189,10 @@ test.describe("3D Modular House Configurator", () => {
     await sofa.click();
     await expect(sofa).toHaveAttribute("aria-pressed", "true");
     await expect(selectedLabel).toBeVisible();
+    await expect(selectedLabel).toHaveCSS("animation-name", /selected-item-label-bob/);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(selectedLabel).toHaveCSS("animation-name", "none");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
 
     const sofaYaw = () => page.evaluate(() => {
       const stage = document.querySelector("#house-stage") as HTMLElement & {

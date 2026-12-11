@@ -15,7 +15,7 @@
     <div
       v-if="selectedGardenItem && gardenSelection?.visible && gardenSelection.id === selectedGardenItem.id && !store.doorWalkthroughActive"
       id="garden-selection-label"
-      class="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-[calc(100%+10px)] rounded-full border border-white/80 bg-[#173D35]/95 px-3 py-1.5 text-xs font-bold text-white shadow-lg"
+      class="selected-item-label-bob pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-[calc(100%+10px)] rounded-full border border-white/80 bg-[#173D35]/95 px-3 py-1.5 text-xs font-bold text-white shadow-lg"
       :style="{ left: `${gardenSelection.x}px`, top: `${gardenSelection.y}px` }"
       role="status"
     >
@@ -29,7 +29,7 @@
     <div
       v-if="selectedInteriorFurniture && furnitureSelection?.visible && furnitureSelection.id === selectedInteriorFurniture.id && !store.doorWalkthroughActive"
       id="interior-furniture-selection-label"
-      class="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-[calc(100%+10px)] rounded-full border border-white/80 bg-[#173D35]/95 px-3 py-1.5 text-xs font-bold text-white shadow-lg"
+      class="selected-item-label-bob pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-[calc(100%+10px)] rounded-full border border-white/80 bg-[#173D35]/95 px-3 py-1.5 text-xs font-bold text-white shadow-lg"
       :style="{ left: `${furnitureSelection.x}px`, top: `${furnitureSelection.y}px` }"
       role="status"
     >
@@ -1480,6 +1480,26 @@ defineExpose({
 </script>
 
 <style scoped>
+.selected-item-label-bob {
+  animation: selected-item-label-bob 2.4s ease-in-out infinite;
+}
+
+@keyframes selected-item-label-bob {
+  0%, 100% {
+    translate: 0 0;
+  }
+
+  50% {
+    translate: 0 -4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .selected-item-label-bob {
+    animation: none;
+  }
+}
+
 .compass-rose {
   width: 72px;
   height: 72px;

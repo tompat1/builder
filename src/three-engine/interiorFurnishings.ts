@@ -398,6 +398,7 @@ export function underStairStorageModel(
   const extBays = safeExt >= 0.9 ? 2 : safeExt >= 0.24 ? 1 : 0;
   const extBayW = extBays > 0 ? safeExt / extBays : 0;
   const tallH = Math.max(1.45, (ceilingUnderLoftM ?? riseM) - plinthH - 0.06);
+  const woodLogs: { x: number; y: number; z: number; radius: number; length: number; color: string }[] = [];
 
   // Continuous oak plinth spanning ONLY the actual cabinet bays (never protruding empty)
   const xLow = sign >= 0 ? -safeRun / 2 + lowOffset : safeRun / 2 - lowOffset;
@@ -406,26 +407,51 @@ export function underStairStorageModel(
   const spanMidX = (xLow + xHigh) / 2;
   model.box('oak', [totalSpan - 0.01, plinthH, safeDepth - 0.04], [spanMidX, plinthH / 2, 0], 0.005);
 
-  const addBay = (cx: number, w: number, h: number, isTall: boolean) => {
-    // Matte warm-white cabinet body
-    model.box('linen', [w - 0.012, h, safeDepth], [cx, plinthH + h / 2, 0], 0.006);
-    // Natural oak top cap (bench/shelf on lower bays, crisp top trim on tall bays)
-    model.box('oakLight', [w - 0.008, 0.024, safeDepth + 0.01], [cx, plinthH + h + 0.012, 0], 0.005);
-
-    // Drawer divider reveal lines on low/mid bays so they read as bespoke pull-out drawers
-    if (!isTall && h >= 0.65) {
-      const drawerSeamY = plinthH + h * 0.5;
-      for (const zSign of [-1, 1]) {
-        model.box('oak', [w - 0.04, 0.006, 0.008], [cx, drawerSeamY, zSign * (safeDepth / 2 + 0.003)], 0.002);
+  const addBay = (cx: number, w: number, h: number, isTall: boolean, woodCompartment = false) => {
+    if (woodCompartment) {
+      model.box('oakLight', [w - 0.008, 0.024, safeDepth + 0.01], [cx, plinthH + h + 0.012, 0], 0.005);
+      for (const xSign of [-1, 1]) {
+        model.box('oakLight', [0.022, h, safeDepth + 0.01], [
+          cx + xSign * (w / 2 - 0.011), plinthH + h / 2, 0
+        ], 0.004);
       }
-    }
 
-    // Slim vertical oak handles on both exposed faces
-    const handleH = isTall ? 0.3 : h > 1.0 ? 0.22 : 0.12;
-    const handleY = isTall ? Math.min(plinthH + h - 0.35, 1.08) : plinthH + h * 0.72;
-    const handleX = cx + (sign >= 0 ? -w * 0.3 : w * 0.3);
-    for (const zSign of [-1, 1]) {
-      model.box('oak', [0.018, handleH, 0.018], [handleX, handleY, zSign * (safeDepth / 2 + 0.009)], 0.004);
+      const radius = Math.max(0.022, Math.min(0.048, (h - plinthH - 0.035) / 4.3, (safeDepth - 0.04) / 8));
+      const layerPitch = radius * 1.75;
+      const rowPitch = radius * 1.75;
+      const layers = Math.max(1, Math.min(3, Math.floor((h - plinthH - radius * 2 - 0.02) / layerPitch) + 1));
+      const rows = Math.max(1, Math.min(4, Math.floor((safeDepth - 0.08 - radius * 2) / rowPitch) + 1));
+      const logLength = Math.max(0.12, Math.min(0.48, w - 0.045));
+      const logColors = ['#805638', '#966b45', '#704b33'];
+      for (let layer = 0; layer < layers; layer++) {
+        for (let row = 0; row < rows; row++) {
+          woodLogs.push({
+            x: cx,
+            y: plinthH + radius + layer * layerPitch,
+            z: -safeDepth / 2 + radius + 0.04 + row * rowPitch,
+            radius,
+            length: logLength,
+            color: logColors[(layer + row) % logColors.length]
+          });
+        }
+      }
+    } else {
+      model.box('linen', [w - 0.012, h, safeDepth], [cx, plinthH + h / 2, 0], 0.006);
+      model.box('oakLight', [w - 0.008, 0.024, safeDepth + 0.01], [cx, plinthH + h + 0.012, 0], 0.005);
+
+      if (!isTall && h >= 0.65) {
+        const drawerSeamY = plinthH + h * 0.5;
+        for (const zSign of [-1, 1]) {
+          model.box('oak', [w - 0.04, 0.006, 0.008], [cx, drawerSeamY, zSign * (safeDepth / 2 + 0.003)], 0.002);
+        }
+      }
+
+      const handleH = isTall ? 0.3 : h > 1.0 ? 0.22 : 0.12;
+      const handleY = isTall ? Math.min(plinthH + h - 0.35, 1.08) : plinthH + h * 0.72;
+      const handleX = cx + (sign >= 0 ? -w * 0.3 : w * 0.3);
+      for (const zSign of [-1, 1]) {
+        model.box('oak', [0.018, handleH, 0.018], [handleX, handleY, zSign * (safeDepth / 2 + 0.009)], 0.004);
+      }
     }
   };
 
@@ -436,7 +462,7 @@ export function underStairStorageModel(
     // Clearance at the lower edge of this bay so nothing ever clips through the stair stringer
     const lowerFrac = (lowOffset + distFromLow) / safeRun;
     const h = Math.max(0.28, Math.min(tallH, riseM * lowerFrac - plinthH - 0.14));
-    addBay(cx, bayW, h, h >= 1.45);
+    addBay(cx, bayW, h, h >= 1.45, i === 0);
   }
 
   // 2. Full-height wardrobe/pantry bays filling the space from stair top flush to the bathroom wall
@@ -445,5 +471,36 @@ export function underStairStorageModel(
     addBay(cx, extBayW, tallH, true);
   }
 
-  return model.finish('Built-in under-stair storage');
+  const storage = model.finish('Built-in under-stair storage');
+  if (woodLogs.length > 0) {
+    const logs = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(1, 1, 1, 12),
+      [
+        new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.94 }),
+        new THREE.MeshStandardMaterial({ color: '#d2ad7c', roughness: 0.94 })
+      ],
+      woodLogs.length
+    );
+    logs.name = 'under_stair_wood_logs';
+    logs.userData.logCount = woodLogs.length;
+    logs.castShadow = true;
+    logs.receiveShadow = true;
+    const matrix = new THREE.Matrix4();
+    const position = new THREE.Vector3();
+    const scale = new THREE.Vector3();
+    const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, Math.PI / 2));
+    for (let index = 0; index < woodLogs.length; index++) {
+      const log = woodLogs[index];
+      position.set(log.x, log.y, log.z);
+      scale.set(log.radius, log.length, log.radius);
+      matrix.compose(position, rotation, scale);
+      logs.setMatrixAt(index, matrix);
+      logs.setColorAt(index, new THREE.Color(log.color));
+    }
+    logs.instanceMatrix.needsUpdate = true;
+    if (logs.instanceColor) logs.instanceColor.needsUpdate = true;
+    logs.computeBoundingSphere();
+    storage.add(logs);
+  }
+  return storage;
 }
