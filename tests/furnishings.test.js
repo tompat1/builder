@@ -126,6 +126,15 @@ test('kitchen placement falls back to its room layout and sauna doors ignore sta
   assert.match(sceneSrc, /fixtureType === 'sauna-door' \? undefined : overrides\[id\]/);
 });
 
+test('connected sauna doorways keep one door leaf and preserve the linked walk-through', async () => {
+  const { readFileSync } = await import('node:fs');
+  const sceneSrc = readFileSync(new URL('../src/three-engine/HouseScene.ts', import.meta.url), 'utf8');
+
+  assert.match(sceneSrc, /fixtureType === 'sauna-door' && this\.useLinkedSaunaDoorAt\(fixtureX,\s*fixtureZ\)\) continue/);
+  assert.match(sceneSrc, /entry\.saunaDoorGroup\.visible = false;\s*entry\.saunaDoorGroup = null;/);
+  assert.match(sceneSrc, /if \(entry\.openAmount > 0\.45\) \{\s*extraWalkZones\.push\(entry\.corridorZone,\s*entry\.walkZone\)/);
+});
+
 test('bedModel always keeps head-to-foot length longer than headboard width with realistic proportions', () => {
   const swapped = new THREE.Box3().setFromObject(bedModel(2.0, 1.4, 0.6, true));
   const size = swapped.getSize(new THREE.Vector3());

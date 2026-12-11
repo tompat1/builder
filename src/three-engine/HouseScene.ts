@@ -11475,6 +11475,10 @@ export class HouseScene {
           || !size
         ) continue;
 
+        const fixtureX = room.position.x + template.position.x;
+        const fixtureZ = room.position.z + template.position.z;
+        if (fixtureType === 'sauna-door' && this.useLinkedSaunaDoorAt(fixtureX, fixtureZ)) continue;
+
         const id = `bathroom:${roomId}:${fixtureType}`;
         const model = template.clone(true) as THREE.Group;
         model.visible = true;
@@ -11493,14 +11497,33 @@ export class HouseScene {
         model.userData.furnitureSize = { ...size };
         const override = fixtureType === 'sauna-door' ? undefined : overrides[id];
         model.position.set(
-          override?.x ?? room.position.x + template.position.x,
+          override?.x ?? fixtureX,
           room.position.y + template.position.y,
-          override?.z ?? room.position.z + template.position.z
+          override?.z ?? fixtureZ
         );
         model.rotation.y = override?.yaw ?? room.rotation.y + template.rotation.y;
         this.walkthroughFurniture.add(model);
       }
     }
+  }
+
+  private useLinkedSaunaDoorAt(x: number, z: number) {
+    this.houseGroup.updateWorldMatrix(true, true);
+    for (const entry of this.saunaDoors.values()) {
+      const rig = this.doorRigs.get(entry.slotId);
+      if (!rig) continue;
+
+      const doorPosition = rig.localCenter.clone().applyMatrix4(rig.parent.matrixWorld);
+      this.houseGroup.worldToLocal(doorPosition);
+      if (Math.hypot(doorPosition.x - x, doorPosition.z - z) > 0.35) continue;
+
+      if (entry.saunaDoorGroup) {
+        entry.saunaDoorGroup.visible = false;
+        entry.saunaDoorGroup = null;
+      }
+      return true;
+    }
+    return false;
   }
 
   private finishFurnitureStaging() {
