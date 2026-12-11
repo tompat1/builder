@@ -137,7 +137,7 @@ import {
 } from './windowFit';
 import { doorwayOffsetTowardLeft, fitRoom, innerHalf, leftWallFromDoorway, oppositeRoomWall, rightWallFromDoorway, roomDoorClearance, roomDoorSide, roomFootprint, roomWallRuns, shellSides, SHELL_TOUCH, bedroomBedPlacement, type RoomBox, type RoomDoorSide, type ShellSides, type RoomBounds } from './roomWalls';
 import { bathroomTileModel, bedModel, coffeeTableModel, kitchenModel, rugModel, saunaGlassDoorModel, seatingModel, showerModel, towelHeaterModel, toiletModel, underStairStorageModel, vanityModel } from './interiorFurnishings';
-import { findWallFurniture, type FurniturePlacement } from './furnishingLayout';
+import { centerFurnitureBoundsAtX, findWallFurniture, type FurniturePlacement } from './furnishingLayout';
 import {
   CONCRETE_WALL_THICK_M,
   concreteCrownHeightM,
@@ -11526,7 +11526,8 @@ export class HouseScene {
     open: ShellSides,
     place?: { x?: number; y: number; z: number },
     wallsVisible = true,
-    doorSideOverride?: RoomDoorSide
+    doorSideOverride?: RoomDoorSide,
+    kitchenRunAlignment?: { width: number; centerX: number }
   ): THREE.Group {
     const group = new THREE.Group();
     group.userData.type = 'room_zone';
@@ -11877,8 +11878,13 @@ export class HouseScene {
       }
     } else if (roomType === 'kitchen') {
       const depth = Math.min(0.59, Math.min(w, d) * 0.49);
-      for (const width of [Math.min(3.1, w - inset * 2), 1.8, 1.2, 0.7]) {
-        const kitchen = findWallFurniture(roomBounds, fixtureDoors, width, depth + 0.03, 0.06);
+      const maxWidth = Math.min(3.1, w - inset * 2);
+      const alignedWidth = kitchenRunAlignment ? Math.min(kitchenRunAlignment.width, maxWidth) : maxWidth;
+      const kitchenBounds = kitchenRunAlignment
+        ? centerFurnitureBoundsAtX(roomBounds, kitchenRunAlignment.centerX)
+        : roomBounds;
+      for (const width of [alignedWidth, 1.8, 1.2, 0.7]) {
+        const kitchen = findWallFurniture(kitchenBounds, fixtureDoors, width, depth + 0.03, 0.06);
         if (!kitchen || height < 0.9) continue;
         const wallOnShell = open[kitchen.wall];
         const underWindow = wallOnShell && this.openingAboveFurniture(kitchen, place?.x, place?.z);
@@ -11900,7 +11906,18 @@ export class HouseScene {
     return group;
   }
 
-  public updateRoomSize(roomId: string, expectedRoomType: string, w: number, d: number, x?: number, y?: number, z?: number, wallsVisible?: boolean, doorSideOverride?: RoomDoorSide) {
+  public updateRoomSize(
+    roomId: string,
+    expectedRoomType: string,
+    w: number,
+    d: number,
+    x?: number,
+    y?: number,
+    z?: number,
+    wallsVisible?: boolean,
+    doorSideOverride?: RoomDoorSide,
+    kitchenRunAlignment?: { width: number; centerX: number }
+  ) {
     const existing = this.interiorGroup.children.find(c => c.userData.type === 'room_zone' && c.userData.roomId === roomId);
     let currentX = x ?? 0;
     let currentY = y ?? 0.3;
@@ -11930,7 +11947,8 @@ export class HouseScene {
       this.getRoomShellSides(fitted, hx, hz, nextY),
       { x: fitted.x, y: nextY, z: fitted.z },
       showWalls,
-      preferredDoorSide
+      preferredDoorSide,
+      kitchenRunAlignment
     );
     newRoom.userData.roomId = roomId;
     newRoom.position.set(fitted.x, nextY, fitted.z);

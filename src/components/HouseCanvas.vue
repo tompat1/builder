@@ -527,6 +527,7 @@ import {
   type WalkthroughState
 } from '../three-engine/walkthroughTour';
 import { useConfigStore } from '../store/useConfigStore';
+import { isStuganV4 } from '../store/stuganV4';
 import { isWidthFallPulpet, type RoofId } from '../store/roof';
 import { noteTargetId, noteVisibleInView } from '../notes/board';
 import { fitRoom, innerHalf } from '../three-engine/roomWalls';
@@ -1041,7 +1042,27 @@ function syncPlacedRooms() {
       info.x = fitted.x;
       info.z = fitted.z;
     }
-    engine.updateRoomSize(id, info.type, fitted.w, fitted.d, fitted.x, info.y, fitted.z, info.wallsVisible, info.doorSide);
+    const masterRoom = store.placedRooms.bedroom_1;
+    const kitchenRunAlignment =
+      isStuganV4(store.selectedSizeId)
+      && id === 'kitchen_1'
+      && info.type === 'kitchen'
+      && masterRoom
+      && isLoftRoom(masterRoom.y)
+        ? { width: masterRoom.w, centerX: masterRoom.x - fitted.x }
+        : undefined;
+    engine.updateRoomSize(
+      id,
+      info.type,
+      fitted.w,
+      fitted.d,
+      fitted.x,
+      info.y,
+      fitted.z,
+      info.wallsVisible,
+      info.doorSide,
+      kitchenRunAlignment
+    );
   }
   // Rails along the open loft edge follow walled bedrooms; refresh when those rooms change.
   const loftRailKey = Object.entries(store.placedRooms)

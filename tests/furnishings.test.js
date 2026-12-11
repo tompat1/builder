@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { findWallFurniture, furnitureOverlap } from '../src/three-engine/furnishingLayout.ts';
+import { centerFurnitureBoundsAtX, findWallFurniture, furnitureOverlap } from '../src/three-engine/furnishingLayout.ts';
 import { bedModel, kitchenModel, saunaGlassDoorModel, towelHeaterModel, toiletModel, underStairStorageModel } from '../src/three-engine/interiorFurnishings.ts';
+import { stuganV4PlacedRooms } from '../src/store/stuganV4.ts';
 
 test('furniture placement searches past the doorway and keeps a working aisle', () => {
   const floor = { minX: -2, maxX: 2, minZ: -1.5, maxZ: 1.5 };
@@ -13,6 +14,27 @@ test('furniture placement searches past the doorway and keeps a working aisle', 
   assert.equal(furnitureOverlap(placement.footprint, door), false);
   assert.ok(placement.footprint.minX >= floor.minX && placement.footprint.maxX <= floor.maxX);
   assert.equal(findWallFurniture(floor, [door], 2.5, 0.6, 0.7, ['back']), null);
+});
+
+test('Stugan kitchen run aligns with the master-room wall instead of extending toward the bathroom', () => {
+  const rooms = stuganV4PlacedRooms();
+  const kitchenRoom = rooms.kitchen_1;
+  const bathroom = rooms.bathroom_1;
+  const masterRoom = rooms.bedroom_1;
+  const inset = 0.125;
+  const bounds = {
+    minX: -kitchenRoom.w / 2 + inset,
+    maxX: kitchenRoom.w / 2 - inset,
+    minZ: -kitchenRoom.d / 2 + inset,
+    maxZ: kitchenRoom.d / 2 - inset
+  };
+  const alignedBounds = centerFurnitureBoundsAtX(bounds, masterRoom.x - kitchenRoom.x);
+  const placement = findWallFurniture(alignedBounds, [], masterRoom.w, 0.62, 0.06, ['back']);
+
+  assert.ok(placement);
+  assert.equal(kitchenRoom.x + placement.footprint.minX, masterRoom.x - masterRoom.w / 2);
+  assert.equal(kitchenRoom.x + placement.footprint.maxX, masterRoom.x + masterRoom.w / 2);
+  assert.ok(kitchenRoom.x + placement.footprint.minX > bathroom.x + bathroom.w / 2);
 });
 
 test('an open loft bed respects the stair opening and rotates to fit a side wall', () => {

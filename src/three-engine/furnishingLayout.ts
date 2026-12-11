@@ -12,6 +12,15 @@ export type FurniturePlacement = {
 export const furnitureOverlap = (a: RoomBounds, b: RoomBounds) =>
   a.minX < b.maxX && a.maxX > b.minX && a.minZ < b.maxZ && a.maxZ > b.minZ;
 
+export function centerFurnitureBoundsAtX(bounds: RoomBounds, centerX: number): RoomBounds {
+  const offset = centerX - (bounds.minX + bounds.maxX) / 2;
+  return {
+    ...bounds,
+    minX: bounds.minX + offset,
+    maxX: bounds.maxX + offset
+  };
+}
+
 /** Search along the walls for a real furniture footprint and a clear aisle in front. */
 export function findWallFurniture(
   bounds: RoomBounds,
