@@ -60,9 +60,11 @@ export function captureHouseThumb(): string {
     const width = source.width * scale;
     const height = source.height * scale;
     context.drawImage(source, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
-    const sharp = acceptHouseThumb(canvas.toDataURL('image/jpeg', 0.72));
-    if (sharp) return sharp;
-    return acceptHouseThumb(canvas.toDataURL('image/jpeg', 0.5));
+    for (const quality of [0.72, 0.5, 0.35, 0.22]) {
+      const thumb = acceptHouseThumb(canvas.toDataURL('image/jpeg', quality));
+      if (thumb) return thumb;
+    }
+    return '';
   } catch {
     return '';
   }

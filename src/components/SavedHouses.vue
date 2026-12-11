@@ -3,6 +3,7 @@
     <div
       v-if="open"
       id="house-save-panel"
+      ref="panelElement"
       class="fixed z-50 max-h-[min(34rem,75vh)] w-96 overflow-y-auto rounded-xl border border-slate-200 bg-white p-3.5 text-xs text-slate-700 shadow-xl"
       :style="panelStyle"
     >
@@ -77,11 +78,13 @@
         <button
           id="house-save-manual-btn"
           type="button"
-          class="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors shadow-sm"
+          class="flex w-full items-center justify-center gap-2 rounded-lg px-3 py-1.5 font-semibold text-white disabled:cursor-wait disabled:opacity-100 transition-colors shadow-sm"
+          :class="busy || savingId || switchingId ? 'bg-slate-400 hover:bg-slate-400' : 'bg-emerald-600 hover:bg-emerald-700'"
           :disabled="busy || !!savingId || !!switchingId"
+          :aria-busy="savingId === activeId"
           @click="manualSave(activeId)"
         >
-          <svg v-if="savingId === activeId" class="h-4 w-4 animate-spin text-white" viewBox="0 0 24 24" fill="none">
+          <svg v-if="savingId === activeId" class="h-4 w-4 animate-spin text-slate-100" viewBox="0 0 24 24" fill="none">
             <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
             <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
           </svg>
@@ -136,11 +139,24 @@
             >
               <span class="relative h-12 w-16 shrink-0 overflow-hidden rounded-lg bg-slate-100 border border-slate-200/80">
                 <img
-                  v-if="house.thumb"
+                  v-if="house.thumb && !failedThumbIds.has(house.id)"
                   :src="house.thumb"
                   alt=""
                   class="h-full w-full object-cover"
+                  @error="failedThumbIds.add(house.id)"
                 />
+                <span
+                  v-else
+                  data-testid="house-thumb-placeholder"
+                  class="absolute inset-0 flex items-center justify-center text-slate-400"
+                  aria-hidden="true"
+                >
+                  <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="m3.5 10 8.5-7 8.5 7" />
+                    <path d="M5.5 9v11h13V9" />
+                    <path d="M9 20v-6h6v6" />
+                  </svg>
+                </span>
                 <!-- Switching Throbber Overlay -->
                 <span
                   v-if="switchingId === house.id"
@@ -280,14 +296,16 @@
               <!-- Green Save Icon button -->
               <button
                 type="button"
-                class="flex h-7 w-7 items-center justify-center rounded-lg text-emerald-600 hover:bg-emerald-100 hover:text-emerald-700 disabled:opacity-50 transition-colors"
+                class="flex h-7 w-7 items-center justify-center rounded-lg disabled:cursor-wait disabled:opacity-100 transition-colors"
+                :class="busy || savingId || switchingId ? 'text-slate-400 hover:bg-transparent hover:text-slate-400' : 'text-emerald-600 hover:bg-emerald-100 hover:text-emerald-700'"
                 :title="t('header.houseManualSave')"
                 :aria-label="t('header.houseManualSave')"
-                :disabled="savingId === house.id || switchingId === house.id"
+                :disabled="busy || !!savingId || !!switchingId"
+                :aria-busy="savingId === house.id"
                 @click.stop="manualSave(house.id)"
               >
                 <!-- Throbber when saving manually -->
-                <svg v-if="savingId === house.id" class="h-4 w-4 animate-spin text-emerald-600" viewBox="0 0 24 24" fill="none">
+                <svg v-if="savingId === house.id" class="h-4 w-4 animate-spin text-slate-400" viewBox="0 0 24 24" fill="none">
                   <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                   <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                 </svg>
@@ -357,7 +375,7 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch, computed } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, computed } from 'vue';
 import { useConfigStore } from '../store/useConfigStore';
 import { useSessionStore } from '../store/useSessionStore';
 import { applyLocale, useLabels } from '../i18n';
@@ -427,6 +445,8 @@ const savedTitleId = ref<string | null>(null);
 const notice = ref('');
 const error = ref('');
 const activeId = ref(readActiveHouseId());
+const panelElement = ref<HTMLElement | null>(null);
+const failedThumbIds = reactive(new Set<string>());
 const autoSaveOn = computed(() => !!(session.user && activeId.value));
 const trelloBusyId = ref<string | null>(null);
 const trelloBoards = ref<Record<string, TrelloBoardLink>>({});
@@ -492,7 +512,10 @@ function description(house: SavedHouse) {
 
 function showThumb(id: string, thumb: string) {
   const row = houses.value.find((house) => house.id === id);
-  if (row && thumb) row.thumb = thumb;
+  if (row && thumb) {
+    row.thumb = thumb;
+    failedThumbIds.delete(id);
+  }
 }
 
 function attachThumb(id: string) {
@@ -588,6 +611,7 @@ async function refresh() {
     trelloBoards.value = {};
     return;
   }
+  failedThumbIds.clear();
   houses.value = (await listHouses()).map((house) => ({
     ...house,
     thumb: house.thumb || houseThumb(house.id)
@@ -1168,9 +1192,20 @@ function onKey(event: KeyboardEvent) {
   }
 }
 
+function onOutsidePointer(event: PointerEvent) {
+  const target = event.target;
+  if (!props.open || !(target instanceof Node)) return;
+  if (panelElement.value?.contains(target)) return;
+  const clickedTrigger = ['btn-save-project', 'btn-save-project-mobile'].some((id) =>
+    document.getElementById(id)?.contains(target)
+  );
+  if (!clickedTrigger) emit('close');
+}
+
 watch(() => JSON.stringify(store.exportHouse()), queueDraft);
 
 onMounted(() => {
+  document.addEventListener('pointerdown', onOutsidePointer);
   nextTick(() => {
     draft = JSON.stringify(store.exportHouse());
     window.setTimeout(() => {
@@ -1211,6 +1246,7 @@ document.addEventListener('visibilitychange', onVisibilityFlush);
 window.addEventListener('pagehide', flushDraftNow);
 onBeforeUnmount(() => {
   stopActiveHouseWatch();
+  document.removeEventListener('pointerdown', onOutsidePointer);
   document.removeEventListener('keydown', onKey);
   document.removeEventListener('visibilitychange', onVisibilityFlush);
   window.removeEventListener('pagehide', flushDraftNow);

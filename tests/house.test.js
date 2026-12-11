@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { acceptHouse, acceptHouseId, acceptHouseName, handleHouse, houseAreaSqMeters } from '../workers/house.js';
-import { acceptHouseThumb } from '../src/services/houseThumb.ts';
+import { acceptHouseThumb, captureHouseThumb } from '../src/services/houseThumb.ts';
 import { accountHouseConfig, chooseWorkingHouse } from '../src/services/houseSync.ts';
 
 test('a house config is stored only as a bounded object', () => {
@@ -24,6 +24,40 @@ test('a house thumb is a short jpeg picture', () => {
   assert.equal(acceptHouseThumb(jpeg), jpeg);
   assert.equal(acceptHouseThumb('data:image/png;base64,aaaa'), '');
   assert.equal(acceptHouseThumb(`${jpeg}${'A'.repeat(24_000)}`), '');
+});
+
+test('thumbnail capture retries lower jpeg quality until the image fits', () => {
+  const previousWindow = globalThis.window;
+  const previousDocument = globalThis.document;
+  const qualities = [];
+  const validThumb = `data:image/jpeg;base64,${Buffer.alloc(48, 7).toString('base64')}`;
+  globalThis.window = {
+    __houseScene: {
+      getCanvas: () => ({ width: 320, height: 200 }),
+      renderStill() {}
+    }
+  };
+  globalThis.document = {
+    createElement: () => ({
+      getContext: () => ({ drawImage() {} }),
+      toDataURL: (_type, quality) => {
+        qualities.push(quality);
+        return quality === 0.35
+          ? validThumb
+          : `data:image/jpeg;base64,${'A'.repeat(24_000)}`;
+      }
+    })
+  };
+
+  try {
+    assert.equal(captureHouseThumb(), validThumb);
+    assert.deepEqual(qualities, [0.72, 0.5, 0.35]);
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  }
 });
 
 test('a saved house id is the account key', () => {
