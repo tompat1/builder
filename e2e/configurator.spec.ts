@@ -429,27 +429,82 @@ test.describe("3D Modular House Configurator", () => {
       const snapshot = store.exportHouse();
       snapshot.wallSlots["back-1"] = { ...snapshot.wallSlots["back-1"], type: "door", itemId: "BASTUDORR" };
       snapshot.terraces = [{ side: "back", depth: 2, span: "door", roof: false, building: "sauna" }];
-      snapshot.placedRooms = {
-        "linked-bathroom": { type: "bathroom", w: 2, d: 2, x: 0, y: 0.3, z: -1.3, wallsVisible: true, doorSide: "right" }
-      };
+      snapshot.placedRooms = {};
       store.importHouse(snapshot);
     });
     await expect.poll(() => page.evaluate(() => (window as any).__houseScene?.saunaDoors?.size)).toBe(1);
+    await page.evaluate(() => {
+      const stage = document.querySelector("#house-stage") as HTMLElement & {
+        __vueParentComponent?: { setupState?: { store?: {
+          exportHouse: () => any;
+          importHouse: (snapshot: unknown) => void;
+        } } };
+      };
+      const store = stage.__vueParentComponent?.setupState?.store;
+      const scene = (window as any).__houseScene;
+      if (!store || !scene) throw new Error("Builder scene unavailable");
+      const rig = scene.doorRigs.get("back-1");
+      if (!rig) throw new Error("Connected sauna door unavailable");
+      rig.parent.updateWorldMatrix(true, false);
+      const hostPosition = rig.localCenter.clone().applyMatrix4(rig.parent.matrixWorld);
+      scene.houseGroup.worldToLocal(hostPosition);
+      const snapshot = store.exportHouse();
+      snapshot.placedRooms = {
+        "linked-bathroom": {
+          type: "bathroom",
+          w: 2,
+          d: 2,
+          x: hostPosition.x,
+          y: 0.3,
+          z: -1.3,
+          wallsVisible: true,
+          doorSide: "right"
+        }
+      };
+      store.importHouse(snapshot);
+    });
     const linked = () => page.evaluate(() => {
       const scene = (window as any).__houseScene;
       const rig = scene.doorRigs.get("back-1");
       const entry = scene.saunaDoors.get("back-1");
+      const bathroom = scene.interiorGroup.children.find((child: any) => child.userData.roomId === "linked-bathroom");
+      rig?.parent.updateWorldMatrix(true, false);
+      const hostPosition = rig?.localCenter.clone().applyMatrix4(rig.parent.matrixWorld);
+      if (hostPosition) scene.houseGroup.worldToLocal(hostPosition);
+      const saunaHeader = bathroom?.children.find((child: any) =>
+        child.userData.partition === "back"
+        && child.geometry?.parameters?.height < 0.4
+        && Math.abs(child.geometry?.parameters?.width - rig?.doorWidth) < 0.01
+      );
       return {
         visibleLeaves: rig?.pivot.children.filter((child: any) => child.visible).length,
         glassLeaves: rig?.pivot.children.filter((child: any) => child.visible && child.userData.connectedSaunaDoorLeaf).length,
         cabinLeaf: entry?.saunaDoorGroup?.visible ?? false,
         bathroomLeaves: scene.walkthroughFurniture.children.filter((child: any) => String(child.userData.furnitureId).endsWith(":sauna-door")).length,
+        bathroomSaunaSlotId: bathroom?.userData.bathroomSaunaDoorSlotId,
+        bathroomOpeningCenter: bathroom?.userData.bathroomSaunaDoorCenter,
+        hostOpeningCenter: hostPosition ? hostPosition.x - bathroom.position.x : undefined,
+        hostDoorWidth: rig?.doorWidth,
+        partitionHeaderCenter: saunaHeader?.position.x,
+        partitionHeaderWidth: saunaHeader?.geometry?.parameters?.width,
         openAmount: entry?.openAmount ?? 0,
         leafAngle: rig?.pivot.rotation.y ?? 0
       };
     });
     await expect.poll(async () => (await linked()).glassLeaves).toBe(1);
-    expect(await linked()).toMatchObject({ visibleLeaves: 1, glassLeaves: 1, cabinLeaf: false, bathroomLeaves: 0 });
+    const alignment = await linked();
+    expect(alignment).toMatchObject({ visibleLeaves: 1, glassLeaves: 1, cabinLeaf: false, bathroomLeaves: 0 });
+    expect(alignment.bathroomSaunaSlotId).toBe("back-1");
+    if (
+      typeof alignment.bathroomOpeningCenter !== "number"
+      || typeof alignment.hostOpeningCenter !== "number"
+      || typeof alignment.partitionHeaderCenter !== "number"
+      || typeof alignment.partitionHeaderWidth !== "number"
+      || typeof alignment.hostDoorWidth !== "number"
+    ) throw new Error("Connected sauna doorway alignment was not rendered");
+    expect(alignment.bathroomOpeningCenter).toBeCloseTo(alignment.hostOpeningCenter, 5);
+    expect(alignment.partitionHeaderCenter).toBeCloseTo(alignment.hostOpeningCenter, 5);
+    expect(alignment.partitionHeaderWidth).toBeCloseTo(alignment.hostDoorWidth, 5);
     await page.evaluate(() => (window as any).__houseScene.toggleSaunaDoor("back-1"));
     await expect.poll(async () => (await linked()).openAmount).toBeGreaterThan(0.8);
     expect((await linked()).leafAngle).toBeGreaterThan(0);

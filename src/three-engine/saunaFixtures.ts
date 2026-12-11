@@ -34,6 +34,26 @@ export interface SaunaDoorFrameRail {
   alongOffset: number;
 }
 
+export function saunaDoorOpeningOnWall(
+  run: { size: number; center: number },
+  hostCenter: number,
+  width: number,
+  clearance = 0.12
+): { center: number; offset: number; width: number } | null {
+  const start = run.center - run.size / 2;
+  const end = run.center + run.size / 2;
+  const halfWidth = width / 2;
+  if (
+    !Number.isFinite(hostCenter)
+    || !Number.isFinite(width)
+    || width <= 0
+    || hostCenter - halfWidth < start + clearance
+    || hostCenter + halfWidth > end - clearance
+  ) return null;
+
+  return { center: hostCenter, offset: hostCenter - run.center, width };
+}
+
 export function saunaDoorFrameLayout(
   normal: SaunaDoorNormal,
   width: number,

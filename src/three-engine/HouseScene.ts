@@ -25,7 +25,7 @@ import {
 import { addTerraceCabin } from './terraceBuilding';
 import { buildTerracePergola } from './terracePergola';
 import { addTerraceHotTub } from './terraceHotTub';
-import { connectedSaunaDoorOpenValue } from './saunaFixtures';
+import { connectedSaunaDoorOpenValue, saunaDoorOpeningOnWall } from './saunaFixtures';
 import { computeDoorCanopyLayout, isDoorCoveredByAddition } from '../outside/canopy';
 import {
   acceptFasciaTrimColor,
@@ -3030,6 +3030,7 @@ export class HouseScene {
     // 8. 3D Architectural Dimensions
     this.buildDimensionLines(w, d, h);
     this.buildContactShadow(w, d);
+    this.refreshConnectedSaunaBathroomRooms();
     this.refreshLoftRooms();
 
     // View mode visibility
@@ -11013,6 +11014,32 @@ export class HouseScene {
     }
   }
 
+  private refreshConnectedSaunaBathroomRooms() {
+    if (this.saunaDoors.size === 0) return;
+    const bathrooms = this.interiorGroup.children.filter(
+      (child) => child.userData.type === 'room_zone'
+        && child.userData.roomType === 'bathroom'
+        && !isLoftRoom(child.position.y)
+    );
+    for (const room of bathrooms) {
+      const roomId = room.userData.roomId;
+      const width = Number(room.userData.w);
+      const depth = Number(room.userData.d);
+      if (typeof roomId !== 'string' || !roomId || !Number.isFinite(width) || !Number.isFinite(depth)) continue;
+      this.updateRoomSize(
+        roomId,
+        'bathroom',
+        width,
+        depth,
+        room.position.x,
+        room.position.y,
+        room.position.z,
+        room.userData.wallsVisible !== false,
+        room.userData.doorSideOverride as RoomDoorSide | undefined
+      );
+    }
+  }
+
   private walkthroughDoorClearances(depth = 1.25): RoomBounds[] {
     return Array.from(this.doorRigs.values(), (rig) => {
       rig.parent.updateWorldMatrix(true, false);
@@ -11504,11 +11531,12 @@ export class HouseScene {
           || !size
         ) continue;
 
-        const fixtureX = room.position.x + template.position.x;
-        const fixtureZ = room.position.z + template.position.z;
-        if (fixtureType === 'sauna-door' && this.useLinkedSaunaDoorAt(fixtureX, fixtureZ)) continue;
+        const linkedSaunaSlotId = room.userData.bathroomSaunaDoorSlotId;
+        if (fixtureType === 'sauna-door' && typeof linkedSaunaSlotId === 'string') continue;
 
         const id = `bathroom:${roomId}:${fixtureType}`;
+        const fixtureX = room.position.x + template.position.x;
+        const fixtureZ = room.position.z + template.position.z;
         const model = template.clone(true) as THREE.Group;
         model.visible = true;
         model.traverse((child) => {
@@ -11552,20 +11580,30 @@ export class HouseScene {
     }
   }
 
-  private useLinkedSaunaDoorAt(x: number, z: number) {
+  private linkedSaunaDoorOpening(
+    wall: RoomDoorSide,
+    run: { size: number; center: number },
+    place: { x?: number; y: number; z: number } | undefined,
+    wallIsOpen: boolean
+  ) {
+    if (!place || !wallIsOpen || isLoftRoom(place.y)) return null;
+
     this.houseGroup.updateWorldMatrix(true, true);
     for (const entry of this.saunaDoors.values()) {
+      if (!entry.slotId.startsWith(`${wall}-`)) continue;
       const rig = this.doorRigs.get(entry.slotId);
-      if (!rig) continue;
+      if (!rig || rig.kind !== 'hinged') continue;
 
+      rig.parent.updateWorldMatrix(true, false);
       const doorPosition = rig.localCenter.clone().applyMatrix4(rig.parent.matrixWorld);
       this.houseGroup.worldToLocal(doorPosition);
-      // Bathroom fixture templates sit inside the wall, so their centres can be
-      // farther from the exterior slot even when they cover the same doorway.
-      if (Math.hypot(doorPosition.x - x, doorPosition.z - z) > 1.05) continue;
-      return true;
+      const along = wall === 'front' || wall === 'back'
+        ? doorPosition.x - (place.x ?? 0)
+        : doorPosition.z - place.z;
+      const opening = saunaDoorOpeningOnWall(run, along, rig.doorWidth);
+      if (opening) return { slotId: entry.slotId, ...opening };
     }
-    return false;
+    return null;
   }
 
   private finishFurnitureStaging() {
@@ -11648,9 +11686,10 @@ export class HouseScene {
       axis: 'x' | 'z',
       withDoor: boolean,
       height: number,
-      doorOffset = 0
+      doorOffset = 0,
+      doorWidth = 0.8
     ) => {
-      const doorW = 0.8;
+      const doorW = doorWidth;
       const headerH = Math.min(0.3, Math.max(0.12, height * 0.2));
       if (!withDoor || span < doorW + 0.24 || height < headerH + 0.4) {
         addPartition(side, span, height, center, wallBase + height / 2, fixed, axis);
@@ -11671,15 +11710,27 @@ export class HouseScene {
     const bathroomDoorSide = doorSide ?? doorSideOverride ?? 'front';
     const bathroomWindowWall = oppositeRoomWall(bathroomDoorSide);
     const saunaDoorWall = rightWallFromDoorway(bathroomDoorSide);
-    const saunaDoorCenter = wallRuns[saunaDoorWall].center;
+    const linkedSaunaDoor = roomType === 'bathroom'
+      ? this.linkedSaunaDoorOpening(saunaDoorWall, wallRuns[saunaDoorWall], place, open[saunaDoorWall])
+      : null;
+    const saunaDoorCenter = linkedSaunaDoor?.center ?? wallRuns[saunaDoorWall].center;
+    const saunaDoorOffset = linkedSaunaDoor?.offset ?? 0;
+    const saunaDoorWidth = linkedSaunaDoor?.width ?? 0.8;
     const showerWall = leftWallFromDoorway(bathroomDoorSide);
     const entryDoorOffset = (side: RoomDoorSide) =>
       roomType === 'bathroom' && doorSide === side ? doorwayOffsetTowardLeft(bathroomDoorSide) : 0;
+    const partitionDoorOffset = (side: RoomDoorSide) =>
+      roomType === 'bathroom' && saunaDoorWall === side ? saunaDoorOffset : entryDoorOffset(side);
+    const partitionDoorWidth = (side: RoomDoorSide) =>
+      roomType === 'bathroom' && saunaDoorWall === side ? saunaDoorWidth : 0.8;
     group.userData.doorSide = doorSide ?? null;
     group.userData.openSides = { front: open.front, back: open.back, left: open.left, right: open.right };
     if (roomType === 'bathroom') {
       group.userData.bathroomWindowWall = bathroomWindowWall;
       group.userData.bathroomSaunaDoorWall = saunaDoorWall;
+      group.userData.bathroomSaunaDoorSlotId = linkedSaunaDoor?.slotId ?? null;
+      group.userData.bathroomSaunaDoorCenter = saunaDoorCenter;
+      group.userData.bathroomSaunaDoorWidth = saunaDoorWidth;
       group.userData.bathroomDoorOffset = doorSide ? entryDoorOffset(doorSide) : 0;
     }
     const edgeHeight = (localAlong: number) => (ceiling ? ceiling(localAlong) - wallBase : wallH);
@@ -11703,7 +11754,7 @@ export class HouseScene {
         );
       } else {
         const height = edgeHeight(z);
-        if (height > 0.02) addRun('back', size, center, z, 'x', (doorSide === 'back' || (roomType === 'bathroom' && saunaDoorWall === 'back')) && height >= 1.35, height, entryDoorOffset('back'));
+        if (height > 0.02) addRun('back', size, center, z, 'x', (doorSide === 'back' || (roomType === 'bathroom' && saunaDoorWall === 'back')) && height >= 1.35, height, partitionDoorOffset('back'), partitionDoorWidth('back'));
       }
     }
     if (wallsVisible && !open.front) {
@@ -11726,7 +11777,7 @@ export class HouseScene {
         );
       } else {
         const height = edgeHeight(z);
-        if (height > 0.02) addRun('front', size, center, z, 'x', (doorSide === 'front' || (roomType === 'bathroom' && saunaDoorWall === 'front')) && height >= 1.35, height, entryDoorOffset('front'));
+        if (height > 0.02) addRun('front', size, center, z, 'x', (doorSide === 'front' || (roomType === 'bathroom' && saunaDoorWall === 'front')) && height >= 1.35, height, partitionDoorOffset('front'), partitionDoorWidth('front'));
       }
     }
     if (wallsVisible && !open.left) {
@@ -11740,11 +11791,11 @@ export class HouseScene {
         // Constant height at this X — mono-pitch falls along width, not depth.
         const { size, center } = wallRuns.left;
         const hLeft = Math.max(0.6, ceiling(-w / 2 + wallThick / 2) - wallBase);
-        addRun('left', size, center, -w / 2 + wallThick / 2, 'z', doorSide === 'left' || (roomType === 'bathroom' && saunaDoorWall === 'left'), hLeft, entryDoorOffset('left'));
+        addRun('left', size, center, -w / 2 + wallThick / 2, 'z', doorSide === 'left' || (roomType === 'bathroom' && saunaDoorWall === 'left'), hLeft, partitionDoorOffset('left'), partitionDoorWidth('left'));
       } else {
         const { size, center } = wallRuns.left;
         const hLeft = ceiling ? Math.min(wallH, Math.max(0.6, ceiling(0))) : wallH;
-        addRun('left', size, center, -w / 2 + wallThick / 2, 'z', doorSide === 'left' || (roomType === 'bathroom' && saunaDoorWall === 'left'), hLeft, entryDoorOffset('left'));
+        addRun('left', size, center, -w / 2 + wallThick / 2, 'z', doorSide === 'left' || (roomType === 'bathroom' && saunaDoorWall === 'left'), hLeft, partitionDoorOffset('left'), partitionDoorWidth('left'));
       }
     }
     if (wallsVisible && !open.right) {
@@ -11757,11 +11808,11 @@ export class HouseScene {
       } else if (ceiling && loft && widthFallLoft) {
         const { size, center } = wallRuns.right;
         const hRight = Math.max(0.6, ceiling(w / 2 - wallThick / 2) - wallBase);
-        addRun('right', size, center, w / 2 - wallThick / 2, 'z', doorSide === 'right' || (roomType === 'bathroom' && saunaDoorWall === 'right'), hRight, entryDoorOffset('right'));
+        addRun('right', size, center, w / 2 - wallThick / 2, 'z', doorSide === 'right' || (roomType === 'bathroom' && saunaDoorWall === 'right'), hRight, partitionDoorOffset('right'), partitionDoorWidth('right'));
       } else {
         const { size, center } = wallRuns.right;
         const hRight = ceiling ? Math.min(wallH, Math.max(0.6, ceiling(0))) : wallH;
-        addRun('right', size, center, w / 2 - wallThick / 2, 'z', doorSide === 'right' || (roomType === 'bathroom' && saunaDoorWall === 'right'), hRight, entryDoorOffset('right'));
+        addRun('right', size, center, w / 2 - wallThick / 2, 'z', doorSide === 'right' || (roomType === 'bathroom' && saunaDoorWall === 'right'), hRight, partitionDoorOffset('right'), partitionDoorWidth('right'));
       }
     }
     const addBathroomShellWall = (side: RoomDoorSide, withDoor: boolean) => {
@@ -11777,7 +11828,18 @@ export class HouseScene {
       const height = horizontal
         ? edgeHeight(fixed)
         : ceiling ? Math.min(wallH, Math.max(0.6, ceiling(0) - wallBase)) : wallH;
-      addRun(side, run.size, run.center, fixed, horizontal ? 'x' : 'z', withDoor, height);
+      const linkedDoor = side === saunaDoorWall ? linkedSaunaDoor : null;
+      addRun(
+        side,
+        run.size,
+        run.center,
+        fixed,
+        horizontal ? 'x' : 'z',
+        withDoor,
+        height,
+        linkedDoor?.offset ?? 0,
+        linkedDoor?.width ?? 0.8
+      );
     };
     if (wallsVisible && roomType === 'bathroom') {
       if (open[bathroomWindowWall]) addBathroomShellWall(bathroomWindowWall, false);

@@ -15,6 +15,7 @@ import {
   shellSides,
   bedroomBedPlacement
 } from '../src/three-engine/roomWalls.ts';
+import { saunaDoorOpeningOnWall } from '../src/three-engine/saunaFixtures.ts';
 import { loftDeckBounds } from '../src/three-engine/loftLevel.ts';
 
 const attefall = innerHalf(6.25, 5.12);
@@ -131,6 +132,16 @@ test('room partitions meet at closed corners without leaving a square gap', () =
   const openFront = roomWallRuns(3, 2, { left: false, right: false, front: true, back: false });
   assert.ok(Math.abs(openFront.left.size - 1.9) < 1e-9);
   assert.equal(openFront.left.center, 0.05);
+});
+
+test('a bathroom sauna opening keeps the host door centre and width when they fit the wall', () => {
+  const opening = saunaDoorOpeningOnWall({ size: 2, center: 0 }, -0.31, 0.86);
+
+  assert.deepEqual(opening, { center: -0.31, offset: -0.31, width: 0.86 });
+});
+
+test('a bathroom sauna opening is not shifted when the host door cannot fit its wall', () => {
+  assert.equal(saunaDoorOpeningOnWall({ size: 1.2, center: 0 }, 0.48, 0.8), null);
 });
 
 test('fitRoom clamps a room within custom loft deck bounds', () => {
