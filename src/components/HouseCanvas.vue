@@ -27,6 +27,20 @@
     </div>
 
     <div
+      v-if="selectedInteriorFurniture && furnitureSelection?.visible && furnitureSelection.id === selectedInteriorFurniture.id && !store.doorWalkthroughActive"
+      id="interior-furniture-selection-label"
+      class="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-[calc(100%+10px)] rounded-full border border-white/80 bg-[#173D35]/95 px-3 py-1.5 text-xs font-bold text-white shadow-lg"
+      :style="{ left: `${furnitureSelection.x}px`, top: `${furnitureSelection.y}px` }"
+      role="status"
+    >
+      <span class="flex max-w-48 items-center gap-1.5 whitespace-nowrap">
+        <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-[#FF5A00]" aria-hidden="true"></span>
+        <span class="truncate">{{ t(selectedInteriorFurniture.labelKey) }}</span>
+      </span>
+      <span class="absolute left-1/2 top-full h-2 w-2 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-[#173D35]" aria-hidden="true"></span>
+    </div>
+
+    <div
       v-if="!store.doorWalkthroughActive"
       class="pointer-events-none absolute left-3 top-24 z-20 flex items-center gap-2.5 md:left-6 md:top-28"
     >
@@ -595,6 +609,10 @@ const hoveredFixture = ref<{
 const selectedFixture = ref<{ id: string; label: string } | null>(null);
 const gardenSelection = ref<{ id: string; x: number; y: number; visible: boolean } | null>(null);
 const selectedGardenItem = computed(() => store.gardenItems.find((item) => item.id === store.selectedGardenItemId) ?? null);
+const furnitureSelection = ref<{ id: string; x: number; y: number; visible: boolean } | null>(null);
+const selectedInteriorFurniture = computed(
+  () => store.interiorFurnitureItems.find((item) => item.id === store.selectedInteriorFurnitureId) ?? null
+);
 let fixturePowerTimer: ReturnType<typeof setTimeout> | null = null;
 
 function formatFixtureName(id: string, fallback: string) {
@@ -723,6 +741,7 @@ onMounted(() => {
       hasLoft: store.hasLoft,
       stageWalkthroughHome: !['size-sauna', 'size-shed', 'size-garage'].includes(store.selectedSizeId),
       furnitureOverrides: store.furnitureOverrides,
+      removedFurnitureIds: store.removedFurnitureIds,
       hearthItems: store.hearthItems,
       gardenPlot: store.gardenPlot,
       gardenGround: store.gardenGround,
@@ -886,6 +905,17 @@ onMounted(() => {
     engine.onFurnitureMove = (id, pos) => {
       store.setFurnitureOverride(id, pos);
     };
+    engine.onFurnitureSelect = (id) => {
+      store.selectInteriorFurniture(id);
+    };
+    engine.onFurnitureInventoryChange = (items) => {
+      store.setInteriorFurnitureItems(items);
+    };
+    engine.onFurnitureScreenPositionUpdate = (position) => {
+      furnitureSelection.value = position;
+    };
+    engine.publishFurnitureInventory();
+    engine.setSelectedFurniture(store.selectedInteriorFurnitureId);
     engine.onHearthItemMove = (id, pos) => {
       store.moveHearthItem(id, pos);
     };
@@ -1139,11 +1169,18 @@ watch(
 
 // Watch dimensions & wall thickness
 watch(
-  () => store.furnitureOverrides,
-  (overrides) => {
-    engine?.updateConfig({ furnitureOverrides: overrides });
+  [() => store.furnitureOverrides, () => store.removedFurnitureIds] as const,
+  ([furnitureOverrides, removedFurnitureIds]) => {
+    engine?.updateConfig({ furnitureOverrides, removedFurnitureIds });
   },
   { deep: true }
+);
+
+watch(
+  () => store.selectedInteriorFurnitureId,
+  (id) => {
+    engine?.setSelectedFurniture(id);
+  }
 );
 
 watch(
@@ -1212,6 +1249,7 @@ watch(
       concreteBase: id === 'size-paabyggnad',
       stageWalkthroughHome: !['size-sauna', 'size-shed', 'size-garage'].includes(id),
       furnitureOverrides: store.furnitureOverrides,
+      removedFurnitureIds: store.removedFurnitureIds,
       gardenPlot: store.gardenPlot,
       gardenGround: store.gardenGround,
       gardenGrowthYears: store.gardenGrowthYears,

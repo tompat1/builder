@@ -128,6 +128,14 @@
       </button>
       <button
         type="button"
+        id="interior-tab-furniture"
+        @click="interiorTab = 'furniture'"
+        :class="interiorTabClass('furniture')"
+      >
+        <Cms k="interior.furnitureTab" />
+      </button>
+      <button
+        type="button"
         :disabled="!floorPlanOpen"
         :aria-disabled="!floorPlanOpen"
         :title="floorPlanOpen ? undefined : t('interior.planLocked')"
@@ -306,6 +314,59 @@
         </div>
       </div>
 
+    </template>
+
+    <template v-if="interiorTab === 'furniture'">
+      <section id="interior-furniture-inventory" class="mt-4 space-y-2 border-t border-slate-200 pt-4">
+        <div>
+          <h4 class="text-xs font-bold uppercase tracking-wider text-slate-800"><Cms k="interior.furnitureTitle" /></h4>
+          <p class="mt-1 text-[11px] leading-relaxed text-slate-500"><Cms k="interior.furnitureHint" /></p>
+        </div>
+        <p v-if="store.interiorFurnitureItems.length === 0" class="text-[11px] text-slate-500">
+          <Cms k="interior.furnitureEmpty" />
+        </p>
+        <ul v-else class="divide-y divide-slate-200">
+          <li
+            v-for="item in store.interiorFurnitureItems"
+            :key="item.id"
+            class="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+          >
+            <button
+              type="button"
+              :id="`interior-furniture-${item.id}`"
+              class="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-left text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+              :class="store.selectedInteriorFurnitureId === item.id ? 'bg-slate-100 text-slate-950' : ''"
+              :aria-pressed="store.selectedInteriorFurnitureId === item.id"
+              @click="store.selectInteriorFurniture(item.id)"
+            >
+              {{ t(item.labelKey) }}
+            </button>
+            <div class="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                :id="`interior-furniture-rotate-${item.id}`"
+                class="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-[10px] font-semibold text-slate-700 transition-colors hover:border-slate-500 hover:bg-slate-50 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+                :aria-label="`${t('garden.rotate')} ${t(item.labelKey)} 45°`"
+                @click="store.rotateInteriorFurniture(item.id)"
+              >
+                {{ t('garden.rotate') }} 45°
+              </button>
+              <button
+                type="button"
+                :id="`interior-furniture-remove-${item.id}`"
+                class="rounded-md border border-rose-200 bg-white px-2 py-1.5 text-[10px] font-semibold text-rose-700 transition-colors hover:border-rose-400 hover:bg-rose-50 hover:text-rose-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-700"
+                :aria-label="`${t('garden.remove')} ${t(item.labelKey)}`"
+                @click="store.removeInteriorFurniture(item.id)"
+              >
+                {{ t('garden.remove') }}
+              </button>
+            </div>
+          </li>
+        </ul>
+      </section>
+    </template>
+
+    <template v-if="interiorTab === 'layout'">
       <div class="mt-4 space-y-2 border-t border-slate-200 pt-4">
         <h4 class="text-xs font-bold uppercase tracking-wider text-slate-800"><Cms k="interior.hearthTitle" fallback="Skorsten & kamin" /></h4>
         <p class="text-[11px] leading-relaxed text-slate-500"><Cms k="interior.hearthHint" fallback="Placera den befintliga skorstenen i planritningen, lägg till en kamin och dra dem till rätt plats." /></p>
@@ -479,10 +540,10 @@ import Cms from '../Cms.vue';
 const store = useConfigStore();
 const { t } = useLabels();
 
-const interiorTab = ref<'layout' | 'plumbing' | 'electrical'>('layout');
+const interiorTab = ref<'layout' | 'furniture' | 'plumbing' | 'electrical'>('layout');
 const floorPlanOpen = computed(() => store.floorPlanDone && Object.keys(store.placedRooms).length > 0);
 
-function interiorTabClass(id: 'layout' | 'plumbing' | 'electrical', locked = false) {
+function interiorTabClass(id: 'layout' | 'furniture' | 'plumbing' | 'electrical', locked = false) {
   if (locked) {
     return 'text-xs font-bold pb-2 border-b-2 border-transparent text-slate-300 cursor-not-allowed';
   }

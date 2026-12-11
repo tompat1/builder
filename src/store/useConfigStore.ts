@@ -781,6 +781,11 @@ export interface FurnitureOverride {
   yaw: number;
 }
 
+export interface InteriorFurnitureItem extends FurnitureOverride {
+  id: string;
+  labelKey: string;
+}
+
 export function acceptFurnitureOverrides(value: unknown): Record<string, FurnitureOverride> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const result: Record<string, FurnitureOverride> = {};
@@ -909,6 +914,9 @@ export const useConfigStore = defineStore('config', () => {
   // Interior rooms
   const placedRooms = ref<Record<string, PlacedRoom>>({});
   const furnitureOverrides = ref<Record<string, FurnitureOverride>>({});
+  const removedFurnitureIds = ref<string[]>([]);
+  const interiorFurnitureItems = ref<InteriorFurnitureItem[]>([]);
+  const selectedInteriorFurnitureId = ref<string | null>(null);
   const hearthItems = ref<HearthItem[]>([]);
   const selectedHearthItemId = ref<string | null>(null);
   // Garden & plants
@@ -1144,6 +1152,7 @@ export const useConfigStore = defineStore('config', () => {
       notes: notes.value,
       placedRooms: placedRooms.value,
       furnitureOverrides: furnitureOverrides.value,
+      removedFurnitureIds: removedFurnitureIds.value,
       hearthItems: hearthItems.value,
       gardenPlot: gardenPlot.value,
       gardenGround: gardenGround.value,
@@ -1319,6 +1328,11 @@ export const useConfigStore = defineStore('config', () => {
         }
       }
       furnitureOverrides.value = acceptFurnitureOverrides(data.furnitureOverrides);
+      removedFurnitureIds.value = Array.isArray(data.removedFurnitureIds)
+        ? data.removedFurnitureIds.filter((id: unknown): id is string => typeof id === 'string')
+        : [];
+      selectedInteriorFurnitureId.value = null;
+      interiorFurnitureItems.value = [];
       hearthItems.value = acceptHearthItems(data.hearthItems);
       selectedHearthItemId.value = null;
       if (data.gardenPlot && typeof data.gardenPlot === 'object') {
@@ -1510,6 +1524,30 @@ export const useConfigStore = defineStore('config', () => {
   const resetFurnitureOverrides = () => {
     if (Object.keys(furnitureOverrides.value).length === 0) return;
     furnitureOverrides.value = {};
+    saveSnapshot();
+  };
+
+  const setInteriorFurnitureItems = (items: InteriorFurnitureItem[]) => {
+    interiorFurnitureItems.value = items.map((item) => ({ ...item }));
+    if (selectedInteriorFurnitureId.value && !items.some((item) => item.id === selectedInteriorFurnitureId.value)) {
+      selectedInteriorFurnitureId.value = null;
+    }
+  };
+
+  const selectInteriorFurniture = (id: string | null) => {
+    selectedInteriorFurnitureId.value = id && interiorFurnitureItems.value.some((item) => item.id === id) ? id : null;
+  };
+
+  const rotateInteriorFurniture = (id: string, deltaRad = Math.PI / 4) => {
+    const item = interiorFurnitureItems.value.find((entry) => entry.id === id);
+    if (!item) return;
+    setFurnitureOverride(id, { x: item.x, z: item.z, yaw: item.yaw + deltaRad });
+  };
+
+  const removeInteriorFurniture = (id: string) => {
+    if (!interiorFurnitureItems.value.some((item) => item.id === id) || removedFurnitureIds.value.includes(id)) return;
+    removedFurnitureIds.value = [...removedFurnitureIds.value, id];
+    if (selectedInteriorFurnitureId.value === id) selectedInteriorFurnitureId.value = null;
     saveSnapshot();
   };
 
@@ -3877,6 +3915,13 @@ export const useConfigStore = defineStore('config', () => {
     furnitureOverrides,
     setFurnitureOverride,
     resetFurnitureOverrides,
+    removedFurnitureIds,
+    interiorFurnitureItems,
+    selectedInteriorFurnitureId,
+    setInteriorFurnitureItems,
+    selectInteriorFurniture,
+    rotateInteriorFurniture,
+    removeInteriorFurniture,
     hearthItems,
     selectedHearthItemId,
     selectHearthItem,

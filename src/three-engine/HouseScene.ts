@@ -232,6 +232,7 @@ export interface SceneConfig {
   stageWalkthroughHome?: boolean;
   /** User-adjusted interior furniture placements (house-local x, z, yaw). */
   furnitureOverrides?: Record<string, { x: number; z: number; yaw: number }>;
+  removedFurnitureIds?: string[];
   hearthItems?: HearthItem[];
   gardenPlot?: GardenPlotConfig;
   gardenGround?: GardenGroundSurface;
@@ -322,6 +323,29 @@ export interface SceneConfig {
    * v3 = black framed terrace bay; deep side walls; beams E–W.
    */
   roofOverhangVersion?: RoofOverhangVersion;
+}
+
+const MOVABLE_FURNITURE_LABEL_KEYS = {
+  staged_kitchen: 'interior.furnitureKitchen',
+  under_stair_storage: 'interior.furnitureUnderStairStorage',
+  living_rug: 'interior.furnitureRug',
+  living_sofa: 'interior.furnitureSofa',
+  living_table: 'interior.furnitureCoffeeTable',
+  living_chair: 'interior.furnitureArmchair',
+  loft_bed: 'interior.furnitureLoftBed'
+} as const;
+
+type MovableFurnitureId = keyof typeof MOVABLE_FURNITURE_LABEL_KEYS;
+type FurnitureInventoryItem = {
+  id: MovableFurnitureId;
+  labelKey: typeof MOVABLE_FURNITURE_LABEL_KEYS[MovableFurnitureId];
+  x: number;
+  z: number;
+  yaw: number;
+};
+
+function isMovableFurnitureId(value: unknown): value is MovableFurnitureId {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(MOVABLE_FURNITURE_LABEL_KEYS, value);
 }
 
 interface OutsideAnchor {
@@ -464,6 +488,9 @@ export class HouseScene {
 
   private interactivePanels: THREE.Mesh[] = [];
   private selectedFurnitureId: string | null = null;
+  private readonly furnitureSelectionBounds = new THREE.Box3();
+  private readonly furnitureSelectionAnchor = new THREE.Vector3();
+  private lastFurnitureScreenPos: { id: string; x: number; y: number; visible: boolean } | null = null;
   private draggingFurniture: {
     id: string;
     group: THREE.Group;
@@ -575,6 +602,9 @@ export class HouseScene {
   } | null) => void;
   public onFixtureMove?: (id: string, edit: HouseLightEdit) => void;
   public onFurnitureMove?: (id: string, pos: { x: number; z: number; yaw: number }) => void;
+  public onFurnitureSelect?: (id: string | null) => void;
+  public onFurnitureInventoryChange?: (items: FurnitureInventoryItem[]) => void;
+  public onFurnitureScreenPositionUpdate?: (pos: { id: string; x: number; y: number; visible: boolean } | null) => void;
   public onHearthItemMove?: (id: string, pos: { x: number; z: number; yaw: number }) => void;
   public onHearthItemSelect?: (id: string) => void;
   public onGardenItemMove?: (id: string, pos: { x: number; z: number; yaw: number }) => void;
@@ -2078,6 +2108,7 @@ export class HouseScene {
           z: drag.currentZ,
           yaw: drag.group.rotation.y
         });
+        this.publishFurnitureInventory();
       }
       return;
     }
@@ -2277,6 +2308,8 @@ export class HouseScene {
           e.stopPropagation();
           return;
         }
+      } else {
+        this.setSelectedFurniture(null);
       }
     }
     if (this.selectedFixtureId) this.selectFixture(null);
@@ -2505,7 +2538,7 @@ export class HouseScene {
       const furnGroup = hitObj ? findMovableFurniture(hitObj) : null;
       if (furnGroup) {
         const fid = String(furnGroup.userData.furnitureId);
-        this.selectedFurnitureId = fid;
+        this.setSelectedFurniture(fid);
         const size = (furnGroup.userData.furnitureSize as { w: number; d: number } | undefined) ?? { w: 0.8, d: 0.8 };
         const pt = this.roomPointAt(e.clientX, e.clientY, furnGroup.position.y);
         if (pt) {
@@ -10494,12 +10527,13 @@ export class HouseScene {
       this.requestRender();
       return;
     }
-    if (config.furnitureOverrides !== undefined && Object.keys(config).length === 1) {
-      this.currentConfig.furnitureOverrides = config.furnitureOverrides;
-      if (this.walkthroughFurniture.visible && !this.draggingFurniture) {
-        this.stageWalkthroughFurniture();
-        this.walkthroughFurniture.visible = true;
-      }
+    if (
+      (config.furnitureOverrides !== undefined || config.removedFurnitureIds !== undefined)
+      && Object.keys(config).every((key) => key === 'furnitureOverrides' || key === 'removedFurnitureIds')
+    ) {
+      if (config.furnitureOverrides !== undefined) this.currentConfig.furnitureOverrides = config.furnitureOverrides;
+      if (config.removedFurnitureIds !== undefined) this.currentConfig.removedFurnitureIds = config.removedFurnitureIds;
+      if (!this.draggingFurniture) this.stageWalkthroughFurniture();
       this.requestRender();
       return;
     }
@@ -10987,6 +11021,8 @@ export class HouseScene {
     disposeGroupChildren(this.walkthroughFurniture);
     if (!this.currentConfig.stageWalkthroughHome) {
       this.walkthroughFurniture.visible = false;
+      this.setSelectedFurniture(null);
+      this.publishFurnitureInventory();
       return {};
     }
 
@@ -11042,7 +11078,7 @@ export class HouseScene {
     const overrides = this.currentConfig.furnitureOverrides ?? {};
     const applyOverrideOrDefault = (
       model: THREE.Group,
-      furnitureId: string,
+      furnitureId: MovableFurnitureId,
       defaultX: number,
       y: number,
       defaultZ: number,
@@ -11052,13 +11088,14 @@ export class HouseScene {
     ) => {
       const ov = overrides[furnitureId];
       model.userData.furnitureId = furnitureId;
+      model.userData.furnitureLabelKey = MOVABLE_FURNITURE_LABEL_KEYS[furnitureId];
       model.userData.furnitureSize = { w: sizeW, d: sizeD };
       model.position.set(ov ? ov.x : defaultX, y, ov ? ov.z : defaultZ);
       model.rotation.y = ov ? ov.yaw : defaultYaw;
       this.walkthroughFurniture.add(model);
       return model.position;
     };
-    const place = (model: THREE.Group, placement: FurniturePlacement, y: number, furnitureId?: string) => {
+    const place = (model: THREE.Group, placement: FurniturePlacement, y: number, furnitureId?: MovableFurnitureId) => {
       if (furnitureId) {
         const fw = Math.max(0.4, placement.footprint.maxX - placement.footprint.minX);
         const fd = Math.max(0.4, placement.footprint.maxZ - placement.footprint.minZ);
@@ -11417,9 +11454,19 @@ export class HouseScene {
         if (loftBed) break;
       }
     }
+    const removedFurnitureIds = new Set(this.currentConfig.removedFurnitureIds ?? []);
+    for (const child of [...this.walkthroughFurniture.children]) {
+      if (typeof child.userData.furnitureId !== 'string' || !removedFurnitureIds.has(child.userData.furnitureId)) continue;
+      this.disposeObject(child);
+      this.walkthroughFurniture.remove(child);
+    }
+    if (this.selectedFurnitureId && !this.walkthroughFurniture.children.some((child) => child.userData.furnitureId === this.selectedFurnitureId)) {
+      this.setSelectedFurniture(null);
+    }
     setInteriorLightingLayer(this.walkthroughFurniture);
     this.walkthroughFurniture.visible =
       this.currentConfig.viewMode !== 'blueprint' && !this.currentConfig.framingWalkthrough;
+    this.publishFurnitureInventory();
     return { living, loftBed };
   }
 
@@ -12188,6 +12235,67 @@ export class HouseScene {
     }
     const mesh = this.interactivePanels.find((item) => item.userData.slotId === slotId);
     this.updateHighlightBox(mesh ? this.boundsOf(mesh) : null);
+  }
+
+  public setSelectedFurniture(id: string | null) {
+    const next = id && this.walkthroughFurniture.children.some((item) => item.userData.furnitureId === id) ? id : null;
+    if (this.selectedFurnitureId === next) return;
+    this.selectedFurnitureId = next;
+    this.lastFurnitureScreenPos = null;
+    this.onFurnitureScreenPositionUpdate?.(null);
+    this.onFurnitureSelect?.(next);
+    this.requestRender();
+  }
+
+  private currentFurnitureInventory(): FurnitureInventoryItem[] {
+    return this.walkthroughFurniture.children.flatMap((model) => {
+      const id = model.userData.furnitureId;
+      if (!isMovableFurnitureId(id)) return [];
+      return [{
+        id,
+        labelKey: MOVABLE_FURNITURE_LABEL_KEYS[id],
+        x: model.position.x,
+        z: model.position.z,
+        yaw: model.rotation.y
+      }];
+    });
+  }
+
+  public publishFurnitureInventory() {
+    this.onFurnitureInventoryChange?.(this.currentFurnitureInventory());
+  }
+
+  private publishSelectedFurnitureLabel() {
+    const id = this.selectedFurnitureId;
+    const model = id && this.walkthroughFurniture.children.find((item) => item.userData.furnitureId === id);
+    if (!id || !model || !this.walkthroughFurniture.visible) {
+      if (this.lastFurnitureScreenPos) {
+        this.lastFurnitureScreenPos = null;
+        this.onFurnitureScreenPositionUpdate?.(null);
+      }
+      return;
+    }
+
+    this.furnitureSelectionBounds.setFromObject(model);
+    if (this.furnitureSelectionBounds.isEmpty()) return;
+    this.furnitureSelectionBounds.getCenter(this.furnitureSelectionAnchor);
+    this.furnitureSelectionAnchor.y = this.furnitureSelectionBounds.max.y + 0.12;
+    const projected = this.furnitureSelectionAnchor.project(this.camera);
+    const width = this.container.clientWidth;
+    const height = this.container.clientHeight;
+    const x = ((projected.x + 1) * width) / 2;
+    const y = ((-projected.y + 1) * height) / 2;
+    const visible = !this.outsideShell()
+      && !this.walkthrough?.active
+      && canSelectInteriorRoom(model.position.y, this.currentConfig.viewMode, this.currentConfig.loftView)
+      && projected.z > -1 && projected.z < 1
+      && x >= 0 && x <= width && y >= 0 && y <= height;
+    const last = this.lastFurnitureScreenPos;
+    if (last && last.id === id && last.visible === visible
+      && Math.abs(last.x - x) < 0.5 && Math.abs(last.y - y) < 0.5) return;
+    const position = { id, x, y, visible };
+    this.lastFurnitureScreenPos = position;
+    this.onFurnitureScreenPositionUpdate?.(position);
   }
 
   public setSelectedGardenItem(id: string | null) {
@@ -13600,6 +13708,7 @@ export class HouseScene {
             z: furn.position.z,
             yaw: furn.rotation.y
           });
+          this.publishFurnitureInventory();
           this.requestRender();
           return;
         }
@@ -14359,6 +14468,7 @@ export class HouseScene {
     this.publishMeasure();
     this.publishCompassDial();
     this.publishSelectedGardenItemLabel();
+    this.publishSelectedFurnitureLabel();
 
     // Update screen coordinates of selected panel for dynamic overlay tracking
     if (this.outsideShell() && this.currentConfig.selectedSlotId && this.onSlotScreenPositionUpdate) {

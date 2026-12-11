@@ -168,6 +168,45 @@ test.describe("3D Modular House Configurator", () => {
     });
   }
 
+  test("lists staged furniture with selection, rotation, removal, and an undoable restore", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => {
+      localStorage.setItem("builder.onboarding", "seen");
+      localStorage.setItem("builder.cookies.consent", "essential");
+      localStorage.setItem("builder.sound.consent", "denied");
+    });
+    await page.reload();
+    const moodClose = page.locator("#btn-mood-close");
+    if (await moodClose.isVisible()) await moodClose.click();
+    await page.locator("#toggle-insida").click();
+    await page.locator("#category-interior").click();
+    await page.locator("#interior-tab-furniture").click();
+
+    const sofa = page.locator("#interior-furniture-living_sofa");
+    const selectedLabel = page.locator("#interior-furniture-selection-label");
+    await expect(sofa).toBeVisible();
+    await sofa.click();
+    await expect(sofa).toHaveAttribute("aria-pressed", "true");
+    await expect(selectedLabel).toBeVisible();
+
+    const sofaYaw = () => page.evaluate(() => {
+      const stage = document.querySelector("#house-stage") as HTMLElement & {
+        __vueParentComponent?: { setupState?: { store?: { interiorFurnitureItems: { id: string; yaw: number }[] } } };
+      };
+      return stage.__vueParentComponent?.setupState?.store?.interiorFurnitureItems.find((item) => item.id === "living_sofa")?.yaw ?? null;
+    });
+    const before = await sofaYaw();
+    expect(before).not.toBeNull();
+    await page.locator("#interior-furniture-rotate-living_sofa").click();
+    await expect.poll(sofaYaw).not.toBe(before);
+
+    await page.locator("#interior-furniture-remove-living_sofa").click();
+    await expect(sofa).toHaveCount(0);
+    await expect(selectedLabel).toHaveCount(0);
+    await page.locator("#btn-tool-undo").click();
+    await expect(sofa).toBeVisible();
+  });
+
   test("places and moves the original chimney stack and wood burner", async ({ page, isMobile }) => {
     test.skip(isMobile, "The desktop floor plan gives both items stable drag targets");
     await page.setViewportSize({ width: 1440, height: 900 });
