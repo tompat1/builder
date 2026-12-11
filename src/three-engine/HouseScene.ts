@@ -208,6 +208,7 @@ import {
 import { terraceOverhangBySide } from '../services/siteHouseFacts';
 const PULPET_PITCH_RAD = (PULPET_PITCH_DEG * Math.PI) / 180;
 const STUGAN_PULPET_PITCH_RAD = (STUGAN_V4_ROOF_PITCH_DEG * Math.PI) / 180;
+const MIN_CAMERA_GROUND_CLEARANCE_M = 0.15;
 export { MEASURE_CURSOR };
 
 interface LoftStairPlan {
@@ -14490,6 +14491,13 @@ export class HouseScene {
     this.renderer.render(this.scene, this.camera);
   }
 
+  private keepCameraAboveGround() {
+    const lift = MIN_CAMERA_GROUND_CLEARANCE_M - this.camera.position.y;
+    if (lift <= 0) return;
+    this.camera.position.y += lift;
+    this.controls.target.y += lift;
+  }
+
   private animate = () => {
     this.animFrameId = requestAnimationFrame(this.animate);
     this.flushPendingRebuild();
@@ -14516,7 +14524,8 @@ export class HouseScene {
       this.draggingRoom || this.draggingSlot || this.draggingFixture || this.draggingFurniture || this.draggingGardenItem || this.draggingHearthItem || this.measuring
     );
 
-    if (!controlsMoved && !animating && !activeInteraction && !this.needsRender) {
+    const cameraBelowGround = this.camera.position.y < MIN_CAMERA_GROUND_CLEARANCE_M;
+    if (!controlsMoved && !animating && !activeInteraction && !this.needsRender && !cameraBelowGround) {
       return;
     }
 
@@ -14528,6 +14537,7 @@ export class HouseScene {
     this.stepCameraFlight();
     this.stepGhost();
     this.stepShell();
+    this.keepCameraAboveGround();
     this.renderer.render(this.scene, this.camera);
     this.publishDimensionLabels();
     this.publishInteriorDimensions();

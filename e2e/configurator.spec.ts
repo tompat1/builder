@@ -53,6 +53,28 @@ test.describe("3D Modular House Configurator", () => {
     await expect(panPad).toBeVisible();
   });
 
+  test("keeps the orbit camera above the stage grid", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => {
+      localStorage.setItem("builder.onboarding", "seen");
+      localStorage.setItem("builder.cookies.consent", "essential");
+      localStorage.setItem("builder.sound.consent", "denied");
+    });
+    await page.reload();
+    const moodClose = page.locator("#btn-mood-close");
+    if (await moodClose.isVisible()) await moodClose.click();
+
+    await page.evaluate(() => {
+      const scene = (window as any).__houseScene;
+      if (!scene) throw new Error("House scene unavailable");
+      scene.camera.position.y = -0.5;
+      scene.controls.target.y = -2;
+      scene.requestRender();
+    });
+    const cameraHeight = () => page.evaluate(() => (window as any).__houseScene.camera.position.y);
+    await expect.poll(cameraHeight).toBeGreaterThanOrEqual(0.15);
+  });
+
   test("moves a placed garden item in both cursor modes without Shift", async ({ page, isMobile }) => {
     test.skip(isMobile, "The desktop garden canvas gives the item a stable drag target");
     await page.setViewportSize({ width: 1440, height: 900 });

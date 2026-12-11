@@ -61,7 +61,8 @@ test('HouseScene wires Phase 1 performance optimizations (GPU disposal, render-o
   assert.match(sceneSrc, /disposeGroupChildren\(this\.roofGroup\)/);
 
   // Render-on-demand gate + coalesced rebuilds + throttled pointermove + cached framing candidates + instanced batching + modular extraction
-  assert.match(sceneSrc, /if \(!controlsMoved && !animating && !activeInteraction && !this\.needsRender\)/);
+  assert.match(sceneSrc, /if \(!controlsMoved && !animating && !activeInteraction && !this\.needsRender && !cameraBelowGround\)/);
+  assert.match(sceneSrc, /keepCameraAboveGround\(\)/);
   assert.match(sceneSrc, /this\.flushPendingRebuild\(\)/);
   assert.match(sceneSrc, /this\.pendingPointerMove = e/);
   assert.match(sceneSrc, /if \(!this\.framingPickCandidates\)/);
