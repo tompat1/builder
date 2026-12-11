@@ -415,6 +415,46 @@ test.describe("3D Modular House Configurator", () => {
     expect(saunaDoorAlignment?.doorCount).toBe(1);
   });
 
+  test("keeps one opening glass door at a connected sauna", async ({ page, isMobile }) => {
+    test.skip(isMobile, "The desktop walkthrough exposes the connected door rig");
+    await page.evaluate(() => {
+      const stage = document.querySelector("#house-stage") as HTMLElement & {
+        __vueParentComponent?: { setupState?: { store?: {
+          exportHouse: () => any;
+          importHouse: (snapshot: unknown) => void;
+        } } };
+      };
+      const store = stage.__vueParentComponent?.setupState?.store;
+      if (!store) throw new Error("Builder store unavailable");
+      const snapshot = store.exportHouse();
+      snapshot.wallSlots["back-1"] = { ...snapshot.wallSlots["back-1"], type: "door", itemId: "BASTUDORR" };
+      snapshot.terraces = [{ side: "back", depth: 2, span: "door", roof: false, building: "sauna" }];
+      snapshot.placedRooms = {
+        "linked-bathroom": { type: "bathroom", w: 2, d: 2, x: 0, y: 0.3, z: -1.3, wallsVisible: true, doorSide: "right" }
+      };
+      store.importHouse(snapshot);
+    });
+    await expect.poll(() => page.evaluate(() => (window as any).__houseScene?.saunaDoors?.size)).toBe(1);
+    const linked = () => page.evaluate(() => {
+      const scene = (window as any).__houseScene;
+      const rig = scene.doorRigs.get("back-1");
+      const entry = scene.saunaDoors.get("back-1");
+      return {
+        visibleLeaves: rig?.pivot.children.filter((child: any) => child.visible).length,
+        glassLeaves: rig?.pivot.children.filter((child: any) => child.visible && child.userData.connectedSaunaDoorLeaf).length,
+        cabinLeaf: entry?.saunaDoorGroup?.visible ?? false,
+        bathroomLeaves: scene.walkthroughFurniture.children.filter((child: any) => String(child.userData.furnitureId).endsWith(":sauna-door")).length,
+        openAmount: entry?.openAmount ?? 0,
+        leafAngle: rig?.pivot.rotation.y ?? 0
+      };
+    });
+    await expect.poll(async () => (await linked()).glassLeaves).toBe(1);
+    expect(await linked()).toMatchObject({ visibleLeaves: 1, glassLeaves: 1, cabinLeaf: false, bathroomLeaves: 0 });
+    await page.evaluate(() => (window as any).__houseScene.toggleSaunaDoor("back-1"));
+    await expect.poll(async () => (await linked()).openAmount).toBeGreaterThan(0.8);
+    expect((await linked()).leafAngle).toBeGreaterThan(0);
+  });
+
   test("places and moves the original chimney stack and wood burner", async ({ page, isMobile }) => {
     test.skip(isMobile, "The desktop floor plan gives both items stable drag targets");
     await page.setViewportSize({ width: 1440, height: 900 });

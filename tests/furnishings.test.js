@@ -131,7 +131,8 @@ test('connected sauna doorways keep one door leaf and preserve the linked walk-t
   const sceneSrc = readFileSync(new URL('../src/three-engine/HouseScene.ts', import.meta.url), 'utf8');
 
   assert.match(sceneSrc, /fixtureType === 'sauna-door' && this\.useLinkedSaunaDoorAt\(fixtureX,\s*fixtureZ\)\) continue/);
-  assert.match(sceneSrc, /entry\.saunaDoorGroup\.visible = false;\s*entry\.saunaDoorGroup = null;/);
+  assert.match(sceneSrc, /saunaDoorGroup\.visible = false;\s*saunaDoorGroup = null;/);
+  assert.match(sceneSrc, /connectedDoorRig\.pivot\.add\(glassLeaf\)/);
   assert.match(sceneSrc, /if \(entry\.openAmount > 0\.45\) \{\s*extraWalkZones\.push\(entry\.corridorZone,\s*entry\.walkZone\)/);
 });
 

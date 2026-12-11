@@ -5733,6 +5733,17 @@ export class HouseScene {
         const slotId = houseDoorSpec.slotId;
         const connectedDoorRig = this.doorRigs.get(slotId);
         if (connectedDoorRig?.kind === 'hinged') {
+          // Use the existing animated house-door pivot for the sole glass leaf.
+          // The cabin and bathroom supply no additional leaves at this opening.
+          for (const child of connectedDoorRig.pivot.children) child.visible = false;
+          const glassLeaf = saunaGlassDoorModel(connectedDoorRig.doorWidth, connectedDoorRig.doorHeight);
+          glassLeaf.userData.connectedSaunaDoorLeaf = true;
+          glassLeaf.position.set(
+            connectedDoorRig.doorWidth / 2,
+            connectedDoorRig.localCenter.y - connectedDoorRig.doorHeight / 2,
+            0
+          );
+          connectedDoorRig.pivot.add(glassLeaf);
           connectedDoorRig.openValue = connectedSaunaDoorOpenValue(
             connectedDoorRig.closedValue,
             connectedDoorRig.openValue
@@ -5781,6 +5792,13 @@ export class HouseScene {
           if (child.userData?.saunaWalkFloor === true) {
             saunaFloorGroup = child;
           }
+        }
+
+        // The house slot already has the animated glass door used by the walkthrough.
+        // Keep the cabin's frame/opening, but do not draw a second leaf over it.
+        if (saunaDoorGroup) {
+          saunaDoorGroup.visible = false;
+          saunaDoorGroup = null;
         }
 
         this.saunaDoors.set(slotId, {
@@ -11515,12 +11533,9 @@ export class HouseScene {
 
       const doorPosition = rig.localCenter.clone().applyMatrix4(rig.parent.matrixWorld);
       this.houseGroup.worldToLocal(doorPosition);
-      if (Math.hypot(doorPosition.x - x, doorPosition.z - z) > 0.35) continue;
-
-      if (entry.saunaDoorGroup) {
-        entry.saunaDoorGroup.visible = false;
-        entry.saunaDoorGroup = null;
-      }
+      // Bathroom fixture templates sit inside the wall, so their centres can be
+      // farther from the exterior slot even when they cover the same doorway.
+      if (Math.hypot(doorPosition.x - x, doorPosition.z - z) > 1.05) continue;
       return true;
     }
     return false;
