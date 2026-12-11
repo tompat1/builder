@@ -7,6 +7,7 @@ import {
   buildGardenItemModel,
   buildGardenPlotGroup,
   clampHouseInPlot,
+  gardenItemSpanM,
   gardenGrowthMetrics,
   nextAlignedGardenPlacement,
   snapGardenItemPosition
@@ -77,6 +78,19 @@ test('hedge model respects custom lengthM and buildGardenGroundMesh creates lawn
   }
 });
 
+test('privacy hedge matches fence length limits and grows to a tall, dense screen', () => {
+  assert.equal(gardenItemSpanM({ type: 'hedge' }), 2.4);
+  assert.equal(gardenItemSpanM({ type: 'hedge', lengthM: 0.8 }), 1);
+  assert.equal(gardenItemSpanM({ type: 'hedge', lengthM: 7 }), 6);
+  assert.equal(gardenGrowthMetrics('hedge', 5).estimatedHeightM, 2.2);
+
+  const hedge = buildGardenItemModel({ id: 'h', type: 'hedge', x: 0, z: 0, lengthM: 2.4 }, 5);
+  const box = new THREE.Box3().setFromObject(hedge);
+  const size = box.getSize(new THREE.Vector3());
+  assert.ok(size.y >= 2.2, `Mature hedge reaches about 2.2 m (${size.y.toFixed(2)} m)`);
+  assert.ok(hedge.children.some((child) => child instanceof THREE.InstancedMesh), 'Dense foliage is instanced for efficiency');
+});
+
 test('clampHouseInPlot keeps house inside garden boundaries and buildGardenPlotGroup offsets the plot', () => {
   const centered = clampHouseInPlot({ widthM: 16, depthM: 14, houseX: 0, houseZ: 0 }, 6, 6);
   assert.equal(centered.leftM, 5);
@@ -115,6 +129,24 @@ test('nextAlignedGardenPlacement extends fences end-to-end and snapGardenItemPos
   assert.equal(next.x, -4.5);
   assert.equal(next.z, -2.4);
   assert.equal(next.yaw, Math.PI / 2);
+
+  const hedgeAfterFence = nextAlignedGardenPlacement({
+    type: 'hedge',
+    lengthM: 2.4,
+    existing: [fence1],
+    selectedId: 'f1',
+    plotBounds
+  });
+  assert.deepEqual(hedgeAfterFence, next, 'A hedge extends a selected Scandi fence end-to-end');
+
+  const fenceAfterHedge = nextAlignedGardenPlacement({
+    type: 'scandi_fence',
+    lengthM: 2.4,
+    existing: [{ ...fence1, type: 'hedge' }],
+    selectedId: 'f1',
+    plotBounds
+  });
+  assert.deepEqual(fenceAfterHedge, next, 'A Scandi fence extends a selected hedge end-to-end');
 
   // Dragging a parallel fence close to fence1's end snaps flush end-to-end
   const snapStraight = snapGardenItemPosition({

@@ -3685,14 +3685,14 @@
               </div>
               <div v-if="item.type === 'hedge' || item.type === 'scandi_fence'" class="mt-2 flex items-center gap-2">
                 <span class="text-[10px] font-semibold text-slate-500 whitespace-nowrap">
-                  <Cms k="garden.hedgeLength" />: {{ (item.lengthM ?? (item.type === 'scandi_fence' ? 2.4 : 2.2)).toFixed(1) }} m
+                  <Cms k="garden.hedgeLength" />: {{ (item.lengthM ?? 2.4).toFixed(1) }} m
                 </span>
                 <input
                   type="range"
                   min="1"
                   max="6"
                   step="0.2"
-                  :value="item.lengthM ?? (item.type === 'scandi_fence' ? 2.4 : 2.2)"
+                  :value="item.lengthM ?? 2.4"
                   class="flex-1 accent-emerald-800 cursor-pointer"
                   @click.stop
                   @input="store.resizeGardenHedge(item.id, Number(($event.target as HTMLInputElement).value))"

@@ -124,7 +124,7 @@ export const GARDEN_CATALOG: readonly GardenCatalogEntry[] = [
   { type: 'birch', category: 'tree', year1HeightM: 2.3, year5HeightM: 4.1, swatch: '#7fa668', castsShadow: true },
   { type: 'pine', category: 'tree', year1HeightM: 2.1, year5HeightM: 3.6, swatch: '#3d5e45', castsShadow: true },
   { type: 'apple_tree', category: 'tree', year1HeightM: 1.9, year5HeightM: 3.2, swatch: '#e6b8c4', castsShadow: true },
-  { type: 'hedge', category: 'hedge', year1HeightM: 0.78, year5HeightM: 1.75, swatch: '#4a6f44', castsShadow: true },
+  { type: 'hedge', category: 'hedge', year1HeightM: 1.35, year5HeightM: 2.2, swatch: '#4a6f44', castsShadow: true },
   { type: 'vine_trellis', category: 'structure', year1HeightM: 2.15, year5HeightM: 2.15, swatch: '#272a2e', castsShadow: true },
   { type: 'scandi_fence', category: 'structure', year1HeightM: 2.0, year5HeightM: 2.0, swatch: '#c9a67a', castsShadow: true },
   { type: 'planter_box', category: 'planter', year1HeightM: 0.68, year5HeightM: 1.05, swatch: '#9c5a3c', prefersTerrace: true, castsShadow: false },
@@ -382,30 +382,61 @@ export function buildGardenItemModel(item: GardenItem, growthYears: number): THR
       group.add(puff);
     }
   } else if (item.type === 'hedge') {
-    const len = Math.min(6.0, Math.max(0.8, item.lengthM ?? 2.2));
+    const len = Math.min(6.0, Math.max(1.0, item.lengthM ?? 2.4));
     const h = g.estimatedHeightM;
-    const w = 0.42 + g.progress * 0.22;
-    const base = addShadowFlag(new THREE.Mesh(new THREE.BoxGeometry(len, h * 0.86, w), GARDEN_MATS.hedgeLeaf), true);
-    base.position.y = (h * 0.86) / 2;
+    const depth = 0.54 + g.progress * 0.08;
+    const bodyHeight = h * 0.88;
+    const base = addShadowFlag(new THREE.Mesh(new THREE.BoxGeometry(len, bodyHeight, depth), GARDEN_MATS.hedgeLeaf), true);
+    base.position.y = bodyHeight / 2;
     group.add(base);
 
     const crown = addShadowFlag(
-      new THREE.Mesh(new THREE.BoxGeometry(len - 0.04, h * 0.18, w * 0.9), GARDEN_MATS.hedgeLeafTop),
+      new THREE.Mesh(new THREE.BoxGeometry(len - 0.08, h * 0.14, depth * 0.9), GARDEN_MATS.hedgeLeafTop),
       true
     );
-    crown.position.y = h * 0.91;
+    crown.position.y = h * 0.93;
     group.add(crown);
 
-    // Subtle organic foliage bumps along the hedge top so it reads as living greenery
-    const bumps = Math.max(2, Math.round(len / 0.55));
-    for (let i = 0; i < bumps; i++) {
-      const bx = -len / 2 + (len / bumps) * (i + 0.5);
-      const r = Math.min(0.24, w * 0.46);
-      const tuft = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 0), GARDEN_MATS.hedgeLeafTop);
-      tuft.scale.set(1.2, 0.55, 0.95);
-      tuft.position.set(bx, h - r * 0.2, (i % 2 === 0 ? 1 : -1) * w * 0.08);
-      group.add(tuft);
+    const columns = Math.max(3, Math.ceil(len / 0.4));
+    const rows = Math.max(4, Math.ceil(h / 0.34));
+    const foliage = new THREE.InstancedMesh(
+      new THREE.IcosahedronGeometry(0.18, 0),
+      GARDEN_MATS.hedgeLeafTop,
+      columns * rows * 2 + columns
+    );
+    const dummy = new THREE.Object3D();
+    const tints = [0xffffff, 0xdce8d3, 0xc8d9bf, 0xe9eee3].map((hex) => new THREE.Color(hex));
+    let instance = 0;
+    for (let row = 0; row < rows; row++) {
+      const y = 0.14 + (row / (rows - 1)) * (h - 0.18);
+      for (let column = 0; column < columns; column++) {
+        const x = -len / 2 + ((column + 0.5) / columns) * len;
+        for (const [side, sign] of [-1, 1].entries()) {
+          dummy.position.set(x + (row % 2 ? 0.06 : 0), y, sign * depth * 0.28);
+          dummy.rotation.set(0, (column % 3) * 0.18, 0);
+          dummy.scale.set(0.9 + (column % 2) * 0.18, 0.95 + (row % 2) * 0.12, 0.78);
+          dummy.updateMatrix();
+          foliage.setMatrixAt(instance, dummy.matrix);
+          foliage.setColorAt(instance, tints[(column + row * 2 + side) % tints.length]);
+          instance++;
+        }
+      }
     }
+    for (let column = 0; column < columns; column++) {
+      const x = -len / 2 + ((column + 0.5) / columns) * len;
+      dummy.position.set(x, h - 0.02, 0);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1.1, 0.48 + (column % 2) * 0.12, 1.25);
+      dummy.updateMatrix();
+      foliage.setMatrixAt(instance, dummy.matrix);
+      foliage.setColorAt(instance, tints[(column + 1) % tints.length]);
+      instance++;
+    }
+    foliage.instanceMatrix.needsUpdate = true;
+    if (foliage.instanceColor) foliage.instanceColor.needsUpdate = true;
+    foliage.castShadow = true;
+    foliage.receiveShadow = true;
+    group.add(foliage);
   } else if (item.type === 'planter_box') {
     // Corten steel raised planter box (1.35 × 0.52 × 0.48 m) with growing herbs/greens inside
     const boxW = 1.35;
@@ -643,7 +674,7 @@ export function buildGardenItemModel(item: GardenItem, growthYears: number): THR
 /** Nominal linear span along local X axis for end-to-end snapping. */
 export function gardenItemSpanM(item: Pick<GardenItem, 'type' | 'lengthM'>): number {
   if (item.type === 'scandi_fence') return Math.min(6, Math.max(1, item.lengthM ?? 2.4));
-  if (item.type === 'hedge') return Math.min(6, Math.max(0.8, item.lengthM ?? 2.2));
+  if (item.type === 'hedge') return Math.min(6, Math.max(1, item.lengthM ?? 2.4));
   if (item.type === 'vine_trellis') return 2.4;
   if (item.type === 'planter_box') return 1.35;
   return 0;

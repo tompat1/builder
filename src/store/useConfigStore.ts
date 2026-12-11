@@ -1379,7 +1379,7 @@ export const useConfigStore = defineStore('config', () => {
               z: Math.round(item.z * 100) / 100,
               yaw: Number.isFinite(item.yaw) ? Math.round((item.yaw ?? 0) * 1000) / 1000 : 0,
               ...(item.type === 'hedge' || item.type === 'scandi_fence'
-                ? { lengthM: Math.min(6, Math.max(0.8, Number(item.lengthM) || (item.type === 'scandi_fence' ? 2.4 : 2.2))) }
+                ? { lengthM: Math.min(6, Math.max(1, Number(item.lengthM) || 2.4)) }
                 : {})
             }))
         : [];
@@ -1771,7 +1771,7 @@ export const useConfigStore = defineStore('config', () => {
     const halfW = (dimensions.value?.width ?? 6000) / 2000;
     const halfD = (dimensions.value?.depth ?? 5000) / 2000;
     const idx = gardenItems.value.length;
-    const defaultLengthM = type === 'scandi_fence' ? 2.4 : type === 'hedge' ? 2.2 : undefined;
+    const defaultLengthM = type === 'scandi_fence' || type === 'hedge' ? 2.4 : undefined;
 
     // Auto-align end-to-end with an existing fence/hedge/trellis/planter when one is already placed
     const plotBounds = clampHouseInPlot(gardenPlot.value, halfW * 2, halfD * 2);
@@ -1860,7 +1860,7 @@ export const useConfigStore = defineStore('config', () => {
     const idx = gardenItems.value.findIndex((it) => it.id === id);
     if (idx < 0 || !Number.isFinite(lengthM)) return;
     const next = [...gardenItems.value];
-    next[idx] = { ...next[idx], lengthM: Math.round(Math.min(6, Math.max(0.8, lengthM)) * 10) / 10 };
+    next[idx] = { ...next[idx], lengthM: Math.round(Math.min(6, Math.max(1, lengthM)) * 10) / 10 };
     gardenItems.value = next;
     saveSnapshot();
   };
