@@ -137,7 +137,7 @@ import {
 } from './windowFit';
 import { doorwayOffsetTowardLeft, fitRoom, innerHalf, leftWallFromDoorway, oppositeRoomWall, rightWallFromDoorway, roomDoorClearance, roomDoorSide, roomFootprint, roomWallRuns, shellSides, SHELL_TOUCH, bedroomBedPlacement, type RoomBox, type RoomDoorSide, type ShellSides, type RoomBounds } from './roomWalls';
 import { bathroomTileModel, bedModel, coffeeTableModel, kitchenModel, rugModel, saunaGlassDoorModel, seatingModel, showerModel, towelHeaterModel, toiletModel, underStairStorageModel, vanityModel } from './interiorFurnishings';
-import { centerFurnitureBoundsAtX, findWallFurniture, type FurniturePlacement } from './furnishingLayout';
+import { centerFurnitureBoundsAtX, findWallFurniture, type FurniturePlacement, type FurnitureWall } from './furnishingLayout';
 import {
   CONCRETE_WALL_THICK_M,
   concreteCrownHeightM,
@@ -11491,7 +11491,7 @@ export class HouseScene {
         model.userData.furnitureLabelKey = labelKey;
         model.userData.furnitureCategory = 'bathroom';
         model.userData.furnitureSize = { ...size };
-        const override = overrides[id];
+        const override = fixtureType === 'sauna-door' ? undefined : overrides[id];
         model.position.set(
           override?.x ?? room.position.x + template.position.x,
           room.position.y + template.position.y,
@@ -11883,13 +11883,21 @@ export class HouseScene {
       const kitchenBounds = kitchenRunAlignment
         ? centerFurnitureBoundsAtX(roomBounds, kitchenRunAlignment.centerX)
         : roomBounds;
-      for (const width of [alignedWidth, 1.8, 1.2, 0.7]) {
-        const kitchen = findWallFurniture(kitchenBounds, fixtureDoors, width, depth + 0.03, 0.06);
-        if (!kitchen || height < 0.9) continue;
-        const wallOnShell = open[kitchen.wall];
-        const underWindow = wallOnShell && this.openingAboveFurniture(kitchen, place?.x, place?.z);
-        addFixture(kitchenModel(width, depth, underWindow ? Math.min(1.38, height) : height, !underWindow && (wallsVisible || wallOnShell)), kitchen.x, kitchen.z, kitchen.yaw);
-        break;
+      const placeKitchenRun = (bounds: RoomBounds, widths: number[], walls?: readonly FurnitureWall[]) => {
+        for (const width of widths) {
+          const kitchen = findWallFurniture(bounds, fixtureDoors, width, depth + 0.03, 0.06, walls);
+          if (!kitchen || height < 0.9) continue;
+          const wallOnShell = open[kitchen.wall];
+          const underWindow = wallOnShell && this.openingAboveFurniture(kitchen, place?.x, place?.z);
+          addFixture(kitchenModel(width, depth, underWindow ? Math.min(1.38, height) : height, !underWindow && (wallsVisible || wallOnShell)), kitchen.x, kitchen.z, kitchen.yaw);
+          return true;
+        }
+        return false;
+      };
+      if (kitchenRunAlignment && !placeKitchenRun(kitchenBounds, [alignedWidth], ['back'])) {
+        placeKitchenRun(roomBounds, [maxWidth, 1.8, 1.2, 0.7]);
+      } else if (!kitchenRunAlignment) {
+        placeKitchenRun(roomBounds, [maxWidth, 1.8, 1.2, 0.7]);
       }
     } else if (roomType === 'bedroom') {
       const { bedW, bedD, bedX, bedZ } = bedroomBedPlacement(

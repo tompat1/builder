@@ -117,6 +117,15 @@ test('living room furniture prefers solid outer side walls and supports movable 
   assert.match(canvasSrc, /engine\.onFurnitureMove/);
 });
 
+test('kitchen placement falls back to its room layout and sauna doors ignore stale position overrides', async () => {
+  const { readFileSync } = await import('node:fs');
+  const sceneSrc = readFileSync(new URL('../src/three-engine/HouseScene.ts', import.meta.url), 'utf8');
+
+  assert.match(sceneSrc, /kitchenRunAlignment && !placeKitchenRun\(kitchenBounds,\s*\[alignedWidth\],\s*\['back'\]\)/);
+  assert.match(sceneSrc, /placeKitchenRun\(roomBounds,\s*\[maxWidth,\s*1\.8,\s*1\.2,\s*0\.7\]\)/);
+  assert.match(sceneSrc, /fixtureType === 'sauna-door' \? undefined : overrides\[id\]/);
+});
+
 test('bedModel always keeps head-to-foot length longer than headboard width with realistic proportions', () => {
   const swapped = new THREE.Box3().setFromObject(bedModel(2.0, 1.4, 0.6, true));
   const size = swapped.getSize(new THREE.Vector3());
