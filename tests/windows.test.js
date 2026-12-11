@@ -108,6 +108,25 @@ test('the low window above a hinged door is an overlight, not a 10×12 tilt wind
   assert.equal(overlightItem('panorama', true, 'LERVIK'), 'panorama');
 });
 
+test('reload preserves an explicitly selected upper window above a hinged door', async () => {
+  const { mergeWallSlots, stuganV4WallSlots } = await import('../src/store/wallSlots.ts');
+  const slots = stuganV4WallSlots();
+  slots['front-0u'] = { ...slots['front-0u'], type: 'window', itemId: 'standard-single' };
+
+  const merged = mergeWallSlots(slots, 'size-stugan-v4');
+  assert.equal(merged['front-0u'].itemId, 'standard-single');
+});
+
+test('reload still defaults a newly generated upper window above a hinged door to a transom', async () => {
+  const { mergeWallSlots, stuganV4WallSlots } = await import('../src/store/wallSlots.ts');
+  const slots = stuganV4WallSlots();
+  slots['front-1'] = { ...slots['front-1'], type: 'door', itemId: 'STEHAG' };
+  delete slots['front-1u'];
+
+  const merged = mergeWallSlots(slots, 'size-stugan-v4');
+  assert.equal(merged['front-1u'].itemId, 'overlight');
+});
+
 test('an overlight stays a low wide pane', () => {
   const height = overlightHeight(1.08);
   assert.ok(height < 0.5);

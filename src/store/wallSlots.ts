@@ -626,6 +626,7 @@ export function mergeWallSlots(
     }
   }
   if (!saved) return slots;
+  const savedSlotIds = new Set<string>();
   for (const [id, slot] of Object.entries(saved)) {
     if (!slot || typeof slot !== 'object') continue;
     const wall = slot.wall;
@@ -638,6 +639,7 @@ export function mergeWallSlots(
     if (slot.isUpper && !id.endsWith('u')) {
       const upperId = `${id}u`;
       if (slots[upperId] && slot.type === 'window') {
+        savedSlotIds.add(upperId);
         slots[upperId] = {
           ...slots[upperId],
           type: 'window',
@@ -646,6 +648,7 @@ export function mergeWallSlots(
           canAcceptDoor: false
         };
       }
+      savedSlotIds.add(id);
       slots[id] = {
         ...slots[id],
         type: slot.type === 'window' ? 'empty' : slot.type,
@@ -655,6 +658,7 @@ export function mergeWallSlots(
       };
       continue;
     }
+    savedSlotIds.add(id);
     slots[id] = {
       ...slot,
       id,
@@ -679,8 +683,8 @@ export function mergeWallSlots(
       }
     }
   }
-  for (const slot of Object.values(slots)) {
-    if (slot.type !== 'window' || !slot.isUpper) continue;
+  for (const [id, slot] of Object.entries(slots)) {
+    if (savedSlotIds.has(id) || slot.type !== 'window' || !slot.isUpper) continue;
     const upperCount = bandSlotCountForWall(slot.wall, true, w, d, slots);
     const lowerCount = bandSlotCountForWall(slot.wall, false, w, d, slots);
     if (upperCount !== lowerCount) continue;

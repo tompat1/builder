@@ -2463,12 +2463,15 @@ export const useConfigStore = defineStore('config', () => {
           const isPaabyggnadFront = selectedSizeId.value === 'size-paabyggnad' && wall === 'front';
           const isStandardFront = wall === 'front' && selectedSizeId.value !== 'size-sauna' && selectedSizeId.value !== 'size-shed' && selectedSizeId.value !== 'size-garage';
           const isWindow = isPaabyggnadFront || isStandardFront;
+          const lower = updated[`${wall}-${i}`];
           updated[upperId] = {
             id: upperId,
             wall,
             index: i,
             type: isWindow ? 'window' : 'empty',
-            itemId: isWindow ? 'standard-single' : undefined,
+            itemId: isWindow
+              ? overlightItem('standard-single', lower?.type === 'door', lower?.itemId)
+              : undefined,
             canAcceptDoor: false,
             isUpper: true,
             fitToWall: isWindow ? true : undefined
