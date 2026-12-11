@@ -3017,15 +3017,14 @@
               </button>
             </div>
           </div>
-          <button
-            type="button"
-            :id="`terrace-${deck.side}-roof`"
-            :aria-pressed="deck.roof"
-            :class="[terraceChoiceClass(deck.roof), 'w-full']"
-            @click="store.setTerraceRoof(deck.side, !deck.roof)"
-          >
-            <Cms k="category.terraceRoof" />
-          </button>
+          <div>
+            <p class="mb-1 text-[11px] font-bold text-slate-700"><Cms k="category.terraceRoof" /></p>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button type="button" :id="`terrace-${deck.side}-roof-none`" :aria-pressed="!deck.roof" :class="terraceChoiceClass(!deck.roof)" @click="store.setTerraceRoof(deck.side, false)"><Cms k="category.terraceNoRoof" /></button>
+              <button type="button" :id="`terrace-${deck.side}-roof`" :aria-pressed="deck.roof && deck.roofStyle !== 'pergola'" :class="terraceChoiceClass(deck.roof && deck.roofStyle !== 'pergola')" @click="store.setTerraceRoofStyle(deck.side, 'solid')"><Cms k="category.terraceSolidRoof" /></button>
+              <button type="button" :id="`terrace-${deck.side}-roof-pergola`" :aria-pressed="deck.roof && deck.roofStyle === 'pergola'" :class="terraceChoiceClass(deck.roof && deck.roofStyle === 'pergola')" @click="store.setTerraceRoofStyle(deck.side, 'pergola')"><Cms k="category.terracePergola" /></button>
+            </div>
+          </div>
           <div>
             <p class="mb-1 text-[11px] font-bold text-slate-700">
               <Cms k="category.terraceBuilding" />

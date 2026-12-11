@@ -72,6 +72,7 @@ export type TerraceDepth = number;
 
 /** By the door, or along the whole wall. */
 export type TerraceSpan = 'door' | 'full';
+export type TerraceRoofStyle = 'solid' | 'pergola';
 
 /** Cabin on the terrace. Hot tub is a separate `hotTub` flag so both can coexist. */
 export type TerraceBuilding = 'none' | 'sauna' | 'shed';
@@ -172,6 +173,8 @@ export interface HouseTerrace {
   depth: TerraceDepth;
   span: TerraceSpan;
   roof: boolean;
+  /** Open timber pergola or the existing covered terrace roof. */
+  roofStyle?: TerraceRoofStyle;
   building?: TerraceBuilding;
   /** Round cedar hot tub on the deck; independent of sauna/shed. */
   hotTub?: boolean;
@@ -436,6 +439,7 @@ export function acceptTerraces(value: unknown): HouseTerrace[] {
       depth,
       span: row.span === 'full' ? 'full' : 'door',
       roof: row.roof === true,
+      ...(row.roofStyle === 'pergola' ? { roofStyle: 'pergola' as const } : {}),
       ...(building ? { building } : {}),
       ...(hotTub ? { hotTub: true } : {}),
       ...(buildingPlacement ? { buildingPlacement } : {}),

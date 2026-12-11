@@ -118,6 +118,7 @@ import {
   type TerraceDepth,
   type TerraceSide,
   type TerraceSpan,
+  type TerraceRoofStyle,
   type TerraceBuilding,
   TERRACE_BUILDINGS,
   type TerraceBuildingPlacement,
@@ -662,7 +663,7 @@ export const OUTSIDE_PRICES = {
   gardenLights: 6200
 } as const;
 
-export type { HouseTerrace, TerraceDepth, TerraceSide, TerraceSpan, TerraceBuilding, TerraceBuildingPlacement, TerraceBuildingRoof, SaunaTurn, SaunaDoorWall };
+export type { HouseTerrace, TerraceDepth, TerraceSide, TerraceSpan, TerraceRoofStyle, TerraceBuilding, TerraceBuildingPlacement, TerraceBuildingRoof, SaunaTurn, SaunaDoorWall };
 export { TERRACE_BUILDINGS, TERRACE_BUILDING_PLACEMENTS, SAUNA_BUILDING_PRICE, SHED_BUILDING_PRICE, HOT_TUB_BUILDING_PRICE, SAUNA_DOOR_WALLS };
 
 import {
@@ -2751,6 +2752,7 @@ export const useConfigStore = defineStore('config', () => {
       next.depth === current.depth &&
       next.span === current.span &&
       next.roof === current.roof &&
+      (next.roofStyle ?? 'solid') === (current.roofStyle ?? 'solid') &&
       !buildingChanged &&
       !hotTubChanged &&
       !placementChanged &&
@@ -2808,6 +2810,11 @@ export const useConfigStore = defineStore('config', () => {
 
   const setTerraceRoof = (side: TerraceSide, roof: boolean) => {
     replaceTerrace(side, { roof });
+  }
+
+  const setTerraceRoofStyle = (side: TerraceSide, roofStyle: TerraceRoofStyle) => {
+    if (roofStyle !== 'solid' && roofStyle !== 'pergola') return;
+    replaceTerrace(side, { roof: true, roofStyle });
   }
 
   const setTerraceBuilding = (side: TerraceSide, building: TerraceBuilding) => {
@@ -4042,6 +4049,7 @@ export const useConfigStore = defineStore('config', () => {
     setTerraceDepth,
     setTerraceSpan,
     setTerraceRoof,
+    setTerraceRoofStyle,
     setTerraceBuilding,
     setTerraceHotTub,
     setTerraceBuildingPlacement,

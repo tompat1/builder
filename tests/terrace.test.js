@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import {
   MAX_TERRACE_ROOF_DEPTH_M,
   MIN_TERRACE_ROOF_HEADROOM_M,
@@ -18,6 +19,23 @@ import {
   saunaBenchSlatLayout,
   saunaDoorFrameLayout
 } from '../src/three-engine/saunaFixtures.ts';
+import { buildTerracePergola } from '../src/three-engine/terracePergola.ts';
+
+test('a saved pergola remains an alternative to the covered terrace roof', () => {
+  const [pergola, legacy] = acceptTerraces([
+    { side: 'back', depth: 2.4, span: 'full', roof: true, roofStyle: 'pergola' },
+    { side: 'front', depth: 1.8, span: 'door', roof: true }
+  ]);
+  assert.equal(pergola.roofStyle, 'pergola');
+  assert.equal(legacy.roofStyle, undefined);
+  const model = buildTerracePergola({ along: 0, width: 3.2, depth: 2.4, deckTop: 0.3, doorHeadY: 2.3, outward: -1 });
+  assert.ok(model.getObjectByName('wall_ledger'));
+  assert.ok(model.getObjectByName('front_beam'));
+  assert.ok(model.getObjectByName('front_post_0'));
+  assert.ok(model.getObjectByName('open_slat_0'));
+  assert.equal(model.children.filter((child) => child.name.startsWith('roof_board')).length, 0);
+  assert.ok(new THREE.Box3().setFromObject(model).min.y <= 0.3);
+});
 
 test('a door deck and a full covered side keep their catalog prices', () => {
   assert.equal(terracePrice({ side: 'front', depth: 1.8, span: 'door', roof: false }), 28400);

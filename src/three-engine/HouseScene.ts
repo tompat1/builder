@@ -23,6 +23,7 @@ import {
   type TerraceSide
 } from '../outside/terrace';
 import { addTerraceCabin } from './terraceBuilding';
+import { buildTerracePergola } from './terracePergola';
 import { addTerraceHotTub } from './terraceHotTub';
 import { connectedSaunaDoorOpenValue } from './saunaFixtures';
 import { computeDoorCanopyLayout, isDoorCoveredByAddition } from '../outside/canopy';
@@ -5700,7 +5701,11 @@ export class HouseScene {
     }
 
     if (terrace.roof && roofW >= 0.8) {
-      this.addTerraceRoof(group, door, timber, roofMat, roofAlong, roofW, depth, deckTop, outward);
+      if (terrace.roofStyle === 'pergola') {
+        group.add(buildTerracePergola({ along: roofAlong, width: roofW, depth: terraceRoofSpec(depth, door.head, deckTop).depth, deckTop, doorHeadY: door.head, outward }));
+      } else {
+        this.addTerraceRoof(group, door, timber, roofMat, roofAlong, roofW, depth, deckTop, outward);
+      }
     }
 
     if (cabinSlot && (terrace.building === 'sauna' || terrace.building === 'shed')) {

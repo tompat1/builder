@@ -455,6 +455,28 @@ test.describe("3D Modular House Configurator", () => {
     expect((await linked()).leafAngle).toBeGreaterThan(0);
   });
 
+  test("switches a terrace between solid roof and open pergola", async ({ page, isMobile }) => {
+    test.skip(isMobile, "The desktop terrace panel exposes the roof choices");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => {
+      localStorage.setItem("builder.onboarding", "seen");
+      localStorage.setItem("builder.cookies.consent", "essential");
+      localStorage.setItem("builder.sound.consent", "denied");
+    });
+    await page.reload();
+    const moodClose = page.locator("#btn-mood-close");
+    if (await moodClose.isVisible()) await moodClose.click();
+    await page.locator("#category-extras").click();
+    await page.locator("#btn-add-terrace").click();
+    const pergola = page.locator("#terrace-front-roof-pergola");
+    await pergola.click();
+    await expect(pergola).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => page.evaluate(() => !!(window as any).__houseScene?.houseGroup?.getObjectByName("terrace_pergola"))).toBe(true);
+    await page.locator("#terrace-front-roof").click();
+    await expect(pergola).toHaveAttribute("aria-pressed", "false");
+    await expect.poll(() => page.evaluate(() => !!(window as any).__houseScene?.houseGroup?.getObjectByName("terrace_pergola"))).toBe(false);
+  });
+
   test("places and moves the original chimney stack and wood burner", async ({ page, isMobile }) => {
     test.skip(isMobile, "The desktop floor plan gives both items stable drag targets");
     await page.setViewportSize({ width: 1440, height: 900 });
