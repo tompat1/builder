@@ -135,8 +135,8 @@ import {
   windowOpeningChanged,
   type CornerSide
 } from './windowFit';
-import { fitRoom, innerHalf, roomDoorSide, roomFootprint, roomWallRuns, shellSides, SHELL_TOUCH, bedroomBedPlacement, type RoomBox, type RoomDoorSide, type ShellSides, type RoomBounds } from './roomWalls';
-import { bathroomTileModel, bedModel, coffeeTableModel, kitchenModel, rugModel, seatingModel, showerModel, toiletModel, underStairStorageModel, vanityModel } from './interiorFurnishings';
+import { doorwayOffsetTowardLeft, fitRoom, innerHalf, leftWallFromDoorway, oppositeRoomWall, rightWallFromDoorway, roomDoorClearance, roomDoorSide, roomFootprint, roomWallRuns, shellSides, SHELL_TOUCH, bedroomBedPlacement, type RoomBox, type RoomDoorSide, type ShellSides, type RoomBounds } from './roomWalls';
+import { bathroomTileModel, bedModel, coffeeTableModel, kitchenModel, rugModel, saunaGlassDoorModel, seatingModel, showerModel, towelHeaterModel, toiletModel, underStairStorageModel, vanityModel } from './interiorFurnishings';
 import { findWallFurniture, type FurniturePlacement } from './furnishingLayout';
 import {
   CONCRETE_WALL_THICK_M,
@@ -11581,7 +11581,8 @@ export class HouseScene {
       fixed: number,
       axis: 'x' | 'z',
       withDoor: boolean,
-      height: number
+      height: number,
+      doorOffset = 0
     ) => {
       const doorW = 0.8;
       const headerH = Math.min(0.3, Math.max(0.12, height * 0.2));
@@ -11590,14 +11591,30 @@ export class HouseScene {
         return;
       }
       const jamb = (span - doorW) / 2;
-      addPartition(side, jamb, height, center - (doorW + jamb) / 2, wallBase + height / 2, fixed, axis);
-      addPartition(side, jamb, height, center + (doorW + jamb) / 2, wallBase + height / 2, fixed, axis);
-      addPartition(side, doorW, headerH, center, wallBase + height - headerH / 2, fixed, axis);
+      const offsetLimit = Math.max(0, jamb - 0.12);
+      const safeOffset = Math.max(-offsetLimit, Math.min(offsetLimit, doorOffset));
+      const openingCenter = center + safeOffset;
+      const leftJamb = jamb + safeOffset;
+      const rightJamb = jamb - safeOffset;
+      addPartition(side, leftJamb, height, openingCenter - doorW / 2 - leftJamb / 2, wallBase + height / 2, fixed, axis);
+      addPartition(side, rightJamb, height, openingCenter + doorW / 2 + rightJamb / 2, wallBase + height / 2, fixed, axis);
+      addPartition(side, doorW, headerH, openingCenter, wallBase + height - headerH / 2, fixed, axis);
     };
 
     const doorSide = wallsVisible ? roomDoorSide(open, Boolean(ceiling), doorSideOverride) : undefined;
+    const bathroomDoorSide = doorSide ?? doorSideOverride ?? 'front';
+    const bathroomWindowWall = oppositeRoomWall(bathroomDoorSide);
+    const saunaDoorWall = rightWallFromDoorway(bathroomDoorSide);
+    const showerWall = leftWallFromDoorway(bathroomDoorSide);
+    const entryDoorOffset = (side: RoomDoorSide) =>
+      roomType === 'bathroom' && doorSide === side ? doorwayOffsetTowardLeft(bathroomDoorSide) : 0;
     group.userData.doorSide = doorSide ?? null;
     group.userData.openSides = { front: open.front, back: open.back, left: open.left, right: open.right };
+    if (roomType === 'bathroom') {
+      group.userData.bathroomWindowWall = bathroomWindowWall;
+      group.userData.bathroomSaunaDoorWall = saunaDoorWall;
+      group.userData.bathroomDoorOffset = doorSide ? entryDoorOffset(doorSide) : 0;
+    }
     const edgeHeight = (localAlong: number) => (ceiling ? ceiling(localAlong) - wallBase : wallH);
     if (wallsVisible && !open.back) {
       const { size, center } = wallRuns.back;
@@ -11611,7 +11628,7 @@ export class HouseScene {
           center + size / 2,
           loft.x ?? 0,
           ceiling,
-          doorSide === 'back',
+          doorSide === 'back' || (roomType === 'bathroom' && saunaDoorWall === 'back'),
           wallThick,
           wallBase,
           wallMat,
@@ -11619,7 +11636,7 @@ export class HouseScene {
         );
       } else {
         const height = edgeHeight(z);
-        if (height > 0.02) addRun('back', size, center, z, 'x', doorSide === 'back' && height >= 1.35, height);
+        if (height > 0.02) addRun('back', size, center, z, 'x', (doorSide === 'back' || (roomType === 'bathroom' && saunaDoorWall === 'back')) && height >= 1.35, height, entryDoorOffset('back'));
       }
     }
     if (wallsVisible && !open.front) {
@@ -11634,7 +11651,7 @@ export class HouseScene {
           center + size / 2,
           loft.x ?? 0,
           ceiling,
-          doorSide === 'front',
+          doorSide === 'front' || (roomType === 'bathroom' && saunaDoorWall === 'front'),
           wallThick,
           wallBase,
           wallMat,
@@ -11642,7 +11659,7 @@ export class HouseScene {
         );
       } else {
         const height = edgeHeight(z);
-        if (height > 0.02) addRun('front', size, center, z, 'x', doorSide === 'front' && height >= 1.35, height);
+        if (height > 0.02) addRun('front', size, center, z, 'x', (doorSide === 'front' || (roomType === 'bathroom' && saunaDoorWall === 'front')) && height >= 1.35, height, entryDoorOffset('front'));
       }
     }
     if (wallsVisible && !open.left) {
@@ -11650,17 +11667,17 @@ export class HouseScene {
         this.addLoftSide(
           group, 'left', -w / 2 + wallThick / 2,
           wallRuns.left.center - wallRuns.left.size / 2, wallRuns.left.center + wallRuns.left.size / 2,
-          loft.z, ceiling, doorSide === 'left', wallThick, wallBase, wallMat, edgeMat
+          loft.z, ceiling, doorSide === 'left' || (roomType === 'bathroom' && saunaDoorWall === 'left'), wallThick, wallBase, wallMat, edgeMat
         );
       } else if (ceiling && loft && widthFallLoft) {
         // Constant height at this X — mono-pitch falls along width, not depth.
         const { size, center } = wallRuns.left;
         const hLeft = Math.max(0.6, ceiling(-w / 2 + wallThick / 2) - wallBase);
-        addRun('left', size, center, -w / 2 + wallThick / 2, 'z', doorSide === 'left', hLeft);
+        addRun('left', size, center, -w / 2 + wallThick / 2, 'z', doorSide === 'left' || (roomType === 'bathroom' && saunaDoorWall === 'left'), hLeft, entryDoorOffset('left'));
       } else {
         const { size, center } = wallRuns.left;
         const hLeft = ceiling ? Math.min(wallH, Math.max(0.6, ceiling(0))) : wallH;
-        addRun('left', size, center, -w / 2 + wallThick / 2, 'z', doorSide === 'left', hLeft);
+        addRun('left', size, center, -w / 2 + wallThick / 2, 'z', doorSide === 'left' || (roomType === 'bathroom' && saunaDoorWall === 'left'), hLeft, entryDoorOffset('left'));
       }
     }
     if (wallsVisible && !open.right) {
@@ -11668,17 +11685,36 @@ export class HouseScene {
         this.addLoftSide(
           group, 'right', w / 2 - wallThick / 2,
           wallRuns.right.center - wallRuns.right.size / 2, wallRuns.right.center + wallRuns.right.size / 2,
-          loft.z, ceiling, doorSide === 'right', wallThick, wallBase, wallMat, edgeMat
+          loft.z, ceiling, doorSide === 'right' || (roomType === 'bathroom' && saunaDoorWall === 'right'), wallThick, wallBase, wallMat, edgeMat
         );
       } else if (ceiling && loft && widthFallLoft) {
         const { size, center } = wallRuns.right;
         const hRight = Math.max(0.6, ceiling(w / 2 - wallThick / 2) - wallBase);
-        addRun('right', size, center, w / 2 - wallThick / 2, 'z', doorSide === 'right', hRight);
+        addRun('right', size, center, w / 2 - wallThick / 2, 'z', doorSide === 'right' || (roomType === 'bathroom' && saunaDoorWall === 'right'), hRight, entryDoorOffset('right'));
       } else {
         const { size, center } = wallRuns.right;
         const hRight = ceiling ? Math.min(wallH, Math.max(0.6, ceiling(0))) : wallH;
-        addRun('right', size, center, w / 2 - wallThick / 2, 'z', doorSide === 'right', hRight);
+        addRun('right', size, center, w / 2 - wallThick / 2, 'z', doorSide === 'right' || (roomType === 'bathroom' && saunaDoorWall === 'right'), hRight, entryDoorOffset('right'));
       }
+    }
+    const addBathroomShellWall = (side: RoomDoorSide, withDoor: boolean) => {
+      const horizontal = side === 'front' || side === 'back';
+      const fixed = side === 'front'
+        ? d / 2 - wallThick / 2
+        : side === 'back'
+          ? -d / 2 + wallThick / 2
+          : side === 'right'
+            ? w / 2 - wallThick / 2
+            : -w / 2 + wallThick / 2;
+      const run = wallRuns[side];
+      const height = horizontal
+        ? edgeHeight(fixed)
+        : ceiling ? Math.min(wallH, Math.max(0.6, ceiling(0) - wallBase)) : wallH;
+      addRun(side, run.size, run.center, fixed, horizontal ? 'x' : 'z', withDoor, height);
+    };
+    if (wallsVisible && roomType === 'bathroom') {
+      if (open[bathroomWindowWall]) addBathroomShellWall(bathroomWindowWall, false);
+      if (open[saunaDoorWall]) addBathroomShellWall(saunaDoorWall, true);
     }
     if (wallsVisible && ceiling && loft) {
       this.addLoftCeiling(group, w, loft.z, ceiling, wallMat, edgeMat, widthFallLoft, loft.x ?? 0);
@@ -11692,7 +11728,7 @@ export class HouseScene {
     };
     const addMovableBathroomFixture = (
       fixture: THREE.Group,
-      fixtureType: 'shower' | 'vanity' | 'toilet',
+      fixtureType: 'shower' | 'vanity' | 'toilet' | 'towel-heater' | 'sauna-door',
       labelKey: string,
       width: number,
       depth: number,
@@ -11711,14 +11747,50 @@ export class HouseScene {
     const roomBounds = { minX: -w / 2 + inset, maxX: w / 2 - inset, minZ: -d / 2 + inset, maxZ: d / 2 - inset };
     const fixtureDoors: RoomBounds[] = [];
     if (wallsVisible && doorSide) {
+      const offset = entryDoorOffset(doorSide);
       const doorBlock = {
+        front: { minX: -0.46 + offset, maxX: 0.46 + offset, minZ: d / 2 - 0.6, maxZ: d / 2 },
+        back: { minX: -0.46 + offset, maxX: 0.46 + offset, minZ: -d / 2, maxZ: -d / 2 + 0.6 },
+        left: { minX: -w / 2, maxX: -w / 2 + 0.6, minZ: -0.46 + offset, maxZ: 0.46 + offset },
+        right: { minX: w / 2 - 0.6, maxX: w / 2, minZ: -0.46 + offset, maxZ: 0.46 + offset }
+      };
+      fixtureDoors.push(doorBlock[doorSide]);
+    }
+    if (roomType === 'bathroom' && saunaDoorWall !== doorSide) {
+      const saunaDoorBlock: Record<RoomDoorSide, RoomBounds> = {
         front: { minX: -0.46, maxX: 0.46, minZ: d / 2 - 0.62, maxZ: d / 2 },
         back: { minX: -0.46, maxX: 0.46, minZ: -d / 2, maxZ: -d / 2 + 0.62 },
         left: { minX: -w / 2, maxX: -w / 2 + 0.62, minZ: -0.46, maxZ: 0.46 },
         right: { minX: w / 2 - 0.62, maxX: w / 2, minZ: -0.46, maxZ: 0.46 }
       };
-      fixtureDoors.push(doorBlock[doorSide]);
+      fixtureDoors.push(saunaDoorBlock[saunaDoorWall]);
     }
+    if (roomType === 'kitchen' && place) {
+      for (const room of this.interiorGroup.children) {
+        if (room.userData.type !== 'room_zone' || room.userData.roomType !== 'bathroom') continue;
+        const side = room.userData.doorSide as RoomDoorSide | null;
+        const roomW = Number(room.userData.w);
+        const roomD = Number(room.userData.d);
+        if (!side || !Number.isFinite(roomW) || !Number.isFinite(roomD)) continue;
+        const offset = Number(room.userData.bathroomDoorOffset);
+        const clearance = roomDoorClearance(
+          { x: room.position.x, z: room.position.z, w: roomW, d: roomD },
+          side,
+          Number.isFinite(offset) ? offset : 0
+        );
+        const kitchenX = place.x ?? 0;
+        fixtureDoors.push({
+          minX: clearance.minX - kitchenX,
+          maxX: clearance.maxX - kitchenX,
+          minZ: clearance.minZ - place.z,
+          maxZ: clearance.maxZ - place.z
+        });
+      }
+    }
+    const nearAdjacentWall = (placement: FurniturePlacement, wall: RoomDoorSide) => {
+      const coordinate = wall === 'left' || wall === 'right' ? placement.x : placement.z;
+      return wall === 'left' || wall === 'back' ? coordinate < 0 : coordinate > 0;
+    };
     if (place && !loft && (roomType === 'bathroom' || roomType === 'kitchen')) {
       const x = place.x ?? 0;
       for (const door of this.walkthroughDoorClearances(0.83)) {
@@ -11727,18 +11799,78 @@ export class HouseScene {
     }
     if (roomType === 'bathroom') {
       addFixture(bathroomTileModel(w - wallThick * 2, d - wallThick * 2), 0, 0);
+      const saunaDoorHeight = Math.min(2, height - 0.1);
+      if (saunaDoorHeight >= 1.35) {
+        const saunaDoorPosition: Record<RoomDoorSide, { x: number; z: number; yaw: number }> = {
+          front: { x: 0, z: d / 2 - wallThick / 2, yaw: Math.PI },
+          back: { x: 0, z: -d / 2 + wallThick / 2, yaw: 0 },
+          left: { x: -w / 2 + wallThick / 2, z: 0, yaw: Math.PI / 2 },
+          right: { x: w / 2 - wallThick / 2, z: 0, yaw: -Math.PI / 2 }
+        };
+        const position = saunaDoorPosition[saunaDoorWall];
+        addMovableBathroomFixture(
+          saunaGlassDoorModel(0.74, saunaDoorHeight),
+          'sauna-door',
+          'interior.furnitureSaunaDoor',
+          0.74,
+          0.05,
+          position.x,
+          position.z,
+          position.yaw
+        );
+      }
       const fixtureSize = Math.min(0.84, w - inset * 2, d - inset * 2);
-      const shower = findWallFurniture(roomBounds, fixtureDoors, fixtureSize, fixtureSize, 0.05, ['left', 'back', 'right', 'front']);
+      const showerWalls = [...new Set([showerWall, bathroomWindowWall, saunaDoorWall, bathroomDoorSide])];
+      const shower = findWallFurniture(
+        roomBounds,
+        fixtureDoors,
+        fixtureSize,
+        fixtureSize,
+        0.05,
+        showerWalls,
+        (placement) => nearAdjacentWall(placement, bathroomWindowWall)
+      );
       if (shower && height >= 1.35) {
         addMovableBathroomFixture(showerModel(fixtureSize, fixtureSize, height), 'shower', 'interior.furnitureShower', fixtureSize, fixtureSize, shower.x, shower.z, shower.yaw);
         fixtureDoors.push(shower.footprint);
       }
-      const vanity = findWallFurniture(roomBounds, fixtureDoors, 0.57, 0.42, 0.13, ['right', 'back', 'left', 'front']);
+      const towelHeater = findWallFurniture(
+        roomBounds,
+        fixtureDoors,
+        0.58,
+        0.11,
+        0.02,
+        [bathroomWindowWall],
+        (placement) => nearAdjacentWall(placement, saunaDoorWall)
+      );
+      if (towelHeater && height >= 1.35) {
+        addMovableBathroomFixture(towelHeaterModel(), 'towel-heater', 'interior.furnitureTowelHeater', 0.58, 0.11, towelHeater.x, towelHeater.z, towelHeater.yaw);
+        fixtureDoors.push(towelHeater.footprint);
+      }
+      const vanityWalls = [...new Set<RoomDoorSide>([showerWall, 'right', 'back', 'left', 'front'])];
+      const vanity = findWallFurniture(
+        roomBounds,
+        fixtureDoors,
+        0.57,
+        0.42,
+        0.13,
+        vanityWalls,
+        (placement) => nearAdjacentWall(placement, bathroomDoorSide)
+      );
       if (vanity && height >= 1.08) {
         addMovableBathroomFixture(vanityModel(0.56, 0.38, height), 'vanity', 'interior.furnitureVanity', 0.57, 0.42, vanity.x, vanity.z, vanity.yaw);
         fixtureDoors.push(vanity.footprint);
       }
-      const toilet = findWallFurniture(roomBounds, fixtureDoors, 0.43, 0.65, 0.06, ['back', 'right', 'left', 'front']);
+      const toiletWalls = [...new Set<RoomDoorSide>([saunaDoorWall, 'back', 'right', 'left', 'front'])];
+      const toilet = findWallFurniture(
+        roomBounds,
+        fixtureDoors,
+        0.43,
+        0.65,
+        0.06,
+        toiletWalls,
+        (placement) => nearAdjacentWall(placement, bathroomDoorSide)
+      );
       if (toilet && height >= 0.82) {
         addMovableBathroomFixture(toiletModel(), 'toilet', 'interior.furnitureToilet', 0.43, 0.65, toilet.x, toilet.z, toilet.yaw);
       }

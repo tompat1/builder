@@ -25,6 +25,29 @@ export type RoomDoorSide = keyof ShellSides;
 
 const ROOM_DOOR_SIDES: readonly RoomDoorSide[] = ['left', 'right', 'front', 'back'];
 
+export function oppositeRoomWall(wall: RoomDoorSide): RoomDoorSide {
+  return wall === 'front' ? 'back'
+    : wall === 'back' ? 'front'
+      : wall === 'left' ? 'right'
+        : 'left';
+}
+
+export function rightWallFromDoorway(doorSide: RoomDoorSide): RoomDoorSide {
+  return doorSide === 'front' ? 'right'
+    : doorSide === 'back' ? 'left'
+      : doorSide === 'left' ? 'front'
+        : 'back';
+}
+
+export function leftWallFromDoorway(doorSide: RoomDoorSide): RoomDoorSide {
+  return oppositeRoomWall(rightWallFromDoorway(doorSide));
+}
+
+export function doorwayOffsetTowardLeft(doorSide: RoomDoorSide, distance = 0.22) {
+  const sign = doorSide === 'front' || doorSide === 'left' ? -1 : 1;
+  return sign * Math.abs(distance);
+}
+
 function isRoomDoorSide(value: unknown): value is RoomDoorSide {
   return typeof value === 'string' && ROOM_DOOR_SIDES.some((side) => side === value);
 }
@@ -109,6 +132,25 @@ export interface RoomBounds {
   maxX: number;
   minZ: number;
   maxZ: number;
+}
+
+export function roomDoorClearance(room: RoomBox, wall: RoomDoorSide, offset = 0, depth = 0.72): RoomBounds {
+  const halfWidth = 0.46;
+  const along = (wall === 'front' || wall === 'back' ? room.x : room.z) + offset;
+  if (wall === 'front') {
+    const edge = room.z + room.d / 2;
+    return { minX: along - halfWidth, maxX: along + halfWidth, minZ: edge, maxZ: edge + depth };
+  }
+  if (wall === 'back') {
+    const edge = room.z - room.d / 2;
+    return { minX: along - halfWidth, maxX: along + halfWidth, minZ: edge - depth, maxZ: edge };
+  }
+  if (wall === 'left') {
+    const edge = room.x - room.w / 2;
+    return { minX: edge - depth, maxX: edge, minZ: along - halfWidth, maxZ: along + halfWidth };
+  }
+  const edge = room.x + room.w / 2;
+  return { minX: edge, maxX: edge + depth, minZ: along - halfWidth, maxZ: along + halfWidth };
 }
 
 /** Shrink and shift a room so it stays inside the stud line (or loft deck bounds), snapping near edges flush. */

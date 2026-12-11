@@ -6,7 +6,12 @@ import {
   innerHalf,
   roomInsideShell,
   roomDoorSide,
+  doorwayOffsetTowardLeft,
+  roomDoorClearance,
   roomWallRuns,
+  leftWallFromDoorway,
+  oppositeRoomWall,
+  rightWallFromDoorway,
   shellSides,
   bedroomBedPlacement
 } from '../src/three-engine/roomWalls.ts';
@@ -93,6 +98,25 @@ test('a preferred room doorway uses that wall and falls back when it is open', (
   const closed = { left: false, right: false, front: false, back: false };
   assert.equal(roomDoorSide(closed, false, 'right'), 'right');
   assert.equal(roomDoorSide({ ...closed, right: true }, false, 'right'), 'front');
+});
+
+test('bathroom fixture walls follow the viewpoint from the kitchen doorway', () => {
+  assert.equal(oppositeRoomWall('right'), 'left');
+  assert.equal(rightWallFromDoorway('right'), 'back');
+  assert.equal(leftWallFromDoorway('right'), 'front');
+  assert.equal(rightWallFromDoorway('front'), 'right');
+  assert.equal(leftWallFromDoorway('front'), 'left');
+});
+
+test('bathroom entry shifts away from its right-hand side and reserves kitchen clearance', () => {
+  const bathroom = { x: -1.7, z: -2.15, w: 2.2, d: 2.2 };
+  const offset = doorwayOffsetTowardLeft('right');
+  const clearance = roomDoorClearance(bathroom, 'right', offset);
+
+  assert.equal(offset, 0.22);
+  assert.ok(Math.abs(clearance.minX + 0.6) < 1e-9);
+  assert.ok(clearance.minZ > bathroom.z - 0.46);
+  assert.ok(clearance.maxZ > bathroom.z + 0.46);
 });
 
 test('room partitions meet at closed corners without leaving a square gap', () => {

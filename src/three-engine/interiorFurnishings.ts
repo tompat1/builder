@@ -240,6 +240,41 @@ export function showerModel(w: number, d: number, height: number) {
   return model.finish('Glass shower');
 }
 
+export function towelHeaterModel() {
+  const model = new FurnitureModel();
+  const width = 0.58;
+  const bottom = 0.28;
+  const height = 1.16;
+  const railZ = 0.035;
+  for (const x of [-width / 2 + 0.014, width / 2 - 0.014]) {
+    model.cylinder('steel', 0.014, 0.014, height, [x, bottom + height / 2, 0]);
+    model.box('steel', [0.02, 0.035, 0.05], [x, bottom + 0.1, -0.005], 0.006);
+    model.box('steel', [0.02, 0.035, 0.05], [x, bottom + height - 0.1, -0.005], 0.006);
+  }
+  for (let index = 0; index < 6; index += 1) {
+    const y = bottom + 0.14 + index * 0.17;
+    model.cylinder('steel', 0.012, 0.012, width - 0.07, [0, y, railZ], [0, 0, Math.PI / 2]);
+  }
+  model.box('linen', [0.31, 0.055, 0.055], [0, bottom + 0.83, 0.045], 0.009);
+  model.box('linen', [0.31, 0.33, 0.018], [0, bottom + 0.64, 0.063], 0.009);
+  return model.finish('Wall-mounted towel heater');
+}
+
+export function saunaGlassDoorModel(width = 0.74, height = 2) {
+  const model = new FurnitureModel();
+  const frame = 0.045;
+  const depth = 0.05;
+  model.box('oakLight', [frame, height, depth], [-width / 2 + frame / 2, height / 2, 0], 0.006);
+  model.box('oakLight', [frame, height, depth], [width / 2 - frame / 2, height / 2, 0], 0.006);
+  model.box('oakLight', [width, frame, depth], [0, frame / 2, 0], 0.006);
+  model.box('oakLight', [width, frame, depth], [0, height - frame / 2, 0], 0.006);
+  model.box('glass', [width - frame * 2, height - frame * 2, 0.012], [0, height / 2, 0]);
+  const handleX = width / 2 - frame - 0.055;
+  model.cylinder('steel', 0.009, 0.009, 0.16, [handleX, height * 0.52, depth / 2 + 0.015]);
+  model.cylinder('steel', 0.014, 0.014, 0.018, [handleX, height * 0.52, depth / 2 + 0.006], [Math.PI / 2, 0, 0]);
+  return model.finish('Sauna glass door');
+}
+
 export function toiletModel() {
   const model = new FurnitureModel();
   model.box('ceramic', [0.35, 0.42, 0.15], [0, 0.56, -0.23], 0.04);

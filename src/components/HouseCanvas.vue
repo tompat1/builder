@@ -1022,7 +1022,10 @@ function syncPlacedRooms() {
         store.selectedSizeId === 'size-paabyggnad'
       )
     : null;
-  for (const [id, info] of Object.entries(store.placedRooms)) {
+  const roomEntries = Object.entries(store.placedRooms).sort(
+    ([, a], [, b]) => Number(b.type === 'bathroom') - Number(a.type === 'bathroom')
+  );
+  for (const [id, info] of roomEntries) {
     const bounds = isLoftRoom(info.y) && loftBounds
       ? { minX: loftBounds.minX, maxX: loftBounds.maxX, minZ: loftBounds.minZ, maxZ: loftBounds.maxZ }
       : undefined;

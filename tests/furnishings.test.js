@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { findWallFurniture, furnitureOverlap } from '../src/three-engine/furnishingLayout.ts';
-import { bedModel, kitchenModel, toiletModel, underStairStorageModel } from '../src/three-engine/interiorFurnishings.ts';
+import { bedModel, kitchenModel, saunaGlassDoorModel, towelHeaterModel, toiletModel, underStairStorageModel } from '../src/three-engine/interiorFurnishings.ts';
 
 test('furniture placement searches past the doorway and keeps a working aisle', () => {
   const floor = { minX: -2, maxX: 2, minZ: -1.5, maxZ: 1.5 };
@@ -41,6 +41,27 @@ test('the kitchen sink and toilet have a recessed bowl and the loft bed fits und
   assert.ok(hitY(toilet, 0.18, 0.09) > 0.39);
   const bed = new THREE.Box3().setFromObject(bedModel(1, 1.92, 0.6, true));
   assert.ok(bed.min.y >= -1e-6 && bed.max.y <= 0.6);
+});
+
+test('bathroom towel heater and sauna door are compact wall-mounted fixtures', () => {
+  const heater = new THREE.Box3().setFromObject(towelHeaterModel());
+  const heaterSize = heater.getSize(new THREE.Vector3());
+  assert.ok(heaterSize.x <= 0.59 && heaterSize.x >= 0.57);
+  assert.ok(heater.min.y >= 0.27 && heater.min.y <= 0.3);
+  assert.ok(heaterSize.y >= 1.15 && heaterSize.y <= 1.2);
+  assert.ok(heaterSize.z < 0.11);
+
+  const doorModel = saunaGlassDoorModel();
+  const door = new THREE.Box3().setFromObject(doorModel);
+  const doorSize = door.getSize(new THREE.Vector3());
+  assert.ok(Math.abs(doorSize.x - 0.74) < 0.01);
+  assert.ok(Math.abs(doorSize.y - 2) < 0.01);
+  assert.ok(doorSize.z < 0.1);
+  const hasGlass = doorModel.children.some((child) => {
+    const material = child.material;
+    return Array.isArray(material) ? material.some((item) => item.transparent) : material.transparent;
+  });
+  assert.equal(hasGlass, true);
 });
 
 test('underStairStorageModel fills from the low stair steps flush through the tail extension to the adjacent wall', () => {

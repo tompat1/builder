@@ -274,20 +274,24 @@ test.describe("3D Modular House Configurator", () => {
     await page.evaluate(() => {
       const stage = document.querySelector("#house-stage") as HTMLElement & {
         __vueParentComponent?: { setupState?: { store?: {
+          dimensions: { width: number; depth: number };
           placedRooms: Record<string, unknown>;
           commitRooms: () => void;
         } } };
       };
       const store = stage.__vueParentComponent?.setupState?.store;
       if (!store) throw new Error("Builder store unavailable");
+      const w = 2.2;
+      const d = 2.2;
       store.placedRooms["e2e-bathroom"] = {
         type: "bathroom",
-        w: 2.2,
-        d: 2.2,
-        x: 0,
+        w,
+        d,
+        x: -store.dimensions.width / 2000 + 0.17 + w / 2,
         y: 0.3,
-        z: 0,
-        wallsVisible: true
+        z: -store.dimensions.depth / 2000 + 0.17 + d / 2,
+        wallsVisible: true,
+        doorSide: "right"
       };
       store.commitRooms();
     });
@@ -295,6 +299,8 @@ test.describe("3D Modular House Configurator", () => {
 
     const bathroomGroup = page.locator("#interior-furniture-group-bathroom");
     const shower = page.locator('[id="interior-furniture-bathroom:e2e-bathroom:shower"]');
+    const towelHeater = page.locator('[id="interior-furniture-bathroom:e2e-bathroom:towel-heater"]');
+    const saunaDoor = page.locator('[id="interior-furniture-bathroom:e2e-bathroom:sauna-door"]');
     const fixtures = () => page.evaluate(() => {
       const stage = document.querySelector("#house-stage") as HTMLElement & {
         __vueParentComponent?: { setupState?: { store?: {
@@ -306,8 +312,45 @@ test.describe("3D Modular House Configurator", () => {
     });
 
     await expect(bathroomGroup).toBeVisible();
-    await expect.poll(async () => (await fixtures()).length).toBe(3);
+    await expect.poll(async () => (await fixtures()).length).toBe(5);
     await expect(shower).toBeVisible();
+    await expect(towelHeater).toBeVisible();
+    await expect(saunaDoor).toBeVisible();
+    await expect(page.locator('[id="interior-furniture-rotate-bathroom:e2e-bathroom:towel-heater"]')).toBeVisible();
+    await expect(page.locator('[id="interior-furniture-remove-bathroom:e2e-bathroom:sauna-door"]')).toBeVisible();
+    const shellWallOpenings = await page.evaluate(() => {
+      const scene = (window as any).__houseScene;
+      const room = scene?.interiorGroup?.children.find((child: any) => child.userData.roomId === "e2e-bathroom");
+      if (!room) return null;
+      const partitions: Record<string, number> = {};
+      room.traverse((child: any) => {
+        const side = child.userData.partition;
+        if (typeof side === "string") partitions[side] = (partitions[side] ?? 0) + 1;
+      });
+      return {
+        saunaWall: room.userData.bathroomSaunaDoorWall,
+        openSides: room.userData.openSides,
+        partitions
+      };
+    });
+    expect(shellWallOpenings?.saunaWall).toBe("back");
+    expect(shellWallOpenings?.openSides.back).toBe(true);
+    expect(shellWallOpenings?.partitions.back).toBeGreaterThanOrEqual(3);
+    expect(shellWallOpenings?.partitions.left).toBeGreaterThan(0);
+    const bathroomLayout = await page.evaluate(() => {
+      const scene = (window as any).__houseScene;
+      const room = scene?.interiorGroup?.children.find((child: any) => child.userData.roomId === "e2e-bathroom");
+      if (!room) return null;
+      return Object.fromEntries(
+        room.children
+          .filter((child: any) => child.userData.bathroomFixtureTemplate)
+          .map((child: any) => [child.userData.bathroomFixtureType, child.position.toArray()])
+      );
+    });
+    expect(bathroomLayout?.shower[0]).toBeLessThan(-0.4);
+    expect(bathroomLayout?.["towel-heater"]?.[2]).toBeLessThan(-0.4);
+    expect(bathroomLayout?.vanity[0]).toBeGreaterThan(0.15);
+    expect(bathroomLayout?.toilet[0]).toBeGreaterThan(0.5);
     await shower.click();
     await expect(shower).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator("#interior-furniture-selection-label")).toBeVisible();
@@ -320,9 +363,10 @@ test.describe("3D Modular House Configurator", () => {
 
     await page.locator('[id="interior-furniture-remove-bathroom:e2e-bathroom:shower"]').click();
     await expect(shower).toHaveCount(0);
-    await expect.poll(async () => (await fixtures()).length).toBe(2);
+    await expect.poll(async () => (await fixtures()).length).toBe(4);
     await page.locator("#btn-tool-undo").click();
     await expect(shower).toBeVisible();
+    await expect.poll(async () => (await fixtures()).length).toBe(5);
   });
 
   test("places and moves the original chimney stack and wood burner", async ({ page, isMobile }) => {
