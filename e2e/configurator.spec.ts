@@ -27,6 +27,32 @@ test.describe("3D Modular House Configurator", () => {
     await expect(utsidaBtn).toHaveAttribute("aria-selected", "false");
   });
 
+  test("uses cursor modes instead of the directional pan pad on mobile", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => {
+      localStorage.setItem("builder.onboarding", "seen");
+      localStorage.setItem("builder.cookies.consent", "essential");
+      localStorage.setItem("builder.sound.consent", "denied");
+    });
+    await page.reload();
+    const moodClose = page.locator("#btn-mood-close");
+    if (await moodClose.isVisible()) await moodClose.click();
+
+    const compass = page.locator("#compass-rose");
+    const panPad = page.locator("#view-pan-pad");
+    const cursorMode = page.locator("#btn-tool-cursor-mode");
+    await expect(compass).toBeVisible();
+    await expect(panPad).toBeHidden();
+    await expect(cursorMode).toBeVisible();
+    const before = await cursorMode.getAttribute("aria-pressed");
+    await cursorMode.click();
+    await expect(cursorMode).toHaveAttribute("aria-pressed", before === "true" ? "false" : "true");
+    await expect(panPad).toBeHidden();
+
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await expect(panPad).toBeVisible();
+  });
+
   test("moves a placed garden item in both cursor modes without Shift", async ({ page, isMobile }) => {
     test.skip(isMobile, "The desktop garden canvas gives the item a stable drag target");
     await page.setViewportSize({ width: 1440, height: 900 });

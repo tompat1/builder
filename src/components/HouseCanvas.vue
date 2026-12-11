@@ -65,7 +65,7 @@
       <!-- 4-way horizontal / vertical view shift control (pans without rotating) -->
       <div
         id="view-pan-pad"
-        class="view-pan-pad pointer-events-auto grid grid-cols-3 grid-rows-3 place-items-center"
+        class="view-pan-pad pointer-events-auto hidden grid-cols-3 grid-rows-3 place-items-center md:grid"
         role="group"
         :aria-label="t('tools.panViewGroup')"
       >
