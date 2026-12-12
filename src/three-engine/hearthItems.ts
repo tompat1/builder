@@ -169,6 +169,12 @@ export function buildHearthItemModel(item: HearthItem, houseHeightM: number): TH
     fireGlow.scale.set(1.05, 0.85, 0.25);
     fireGlow.position.set(0, 0.5, 0.274);
     group.add(fireGlow);
+    for (const [index, x] of [-0.07, 0.01, 0.075].entries()) {
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.25 + index * 0.045, 8), fire);
+      tip.name = `wood_burner_flame_tip_${index}`;
+      tip.position.set(x, 0.57 + index * 0.015, 0.278);
+      group.add(tip);
+    }
     const fireLight = new THREE.PointLight('#ff8133', 2.2, 1.7, 1.8);
     fireLight.name = 'wood_burner_fire_light';
     fireLight.position.set(0, 0.5, 0.4);

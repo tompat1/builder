@@ -412,6 +412,7 @@ export class HouseScene {
   private interiorGroup: THREE.Group;
   private readonly walkthroughFurniture = new THREE.Group();
   private readonly hearthGroup = new THREE.Group();
+  private lastFireFlickerAt = 0;
   private readonly hearthFlueGroup = new THREE.Group();
   private readonly gardenGroup = new THREE.Group();
   private readonly gardenGroundGroup = new THREE.Group();
@@ -2825,6 +2826,27 @@ export class HouseScene {
     const flues = buildHearthFlues(this.currentConfig.hearthItems ?? [], this.currentConfig.heightMm / 1000, shell.widthM, shell.depthM);
     while (flues.children.length) this.hearthFlueGroup.add(flues.children[0]);
     setInteriorLightingLayer(this.hearthFlueGroup);
+  }
+
+  private stepWoodBurnerFire(now: number) {
+    this.lastFireFlickerAt = now;
+    const time = now / 1000;
+    const flicker = 0.5 + 0.23 * Math.sin(time * 11) + 0.16 * Math.sin(time * 17.3) + 0.08 * Math.sin(time * 29);
+    for (const model of this.hearthGroup.children) {
+      if (model.userData.interiorItemType !== 'wood_burner') continue;
+      const flame = model.getObjectByName('wood_burner_flame') as THREE.Mesh | undefined;
+      if (flame) {
+        flame.scale.y = 0.72 + flicker * 0.38;
+        const material = flame.material as THREE.MeshStandardMaterial;
+        material.emissiveIntensity = 1.8 + flicker * 1.25;
+      }
+      const light = model.getObjectByName('wood_burner_fire_light') as THREE.PointLight | undefined;
+      if (light) light.intensity = 1.4 + flicker * 1.15;
+      for (let index = 0; index < 3; index++) {
+        const tip = model.getObjectByName(`wood_burner_flame_tip_${index}`);
+        if (tip) tip.scale.y = 0.75 + flicker * (0.25 + index * 0.08);
+      }
+    }
   }
 
   public rebuildScene() {
@@ -14823,6 +14845,11 @@ export class HouseScene {
       this.walkthrough?.active && this.walkthrough.enteredInterior && this.navKeys.size > 0
     );
     const saunaDoorMoving = this.hasAnimatingSaunaDoor();
+    const fireFlickerDue = Boolean(
+      this.walkthrough?.active && !this.walkthrough.paused
+      && this.hearthGroup.children.some((item) => item.userData.interiorItemType === 'wood_burner')
+      && performance.now() - this.lastFireFlickerAt >= 75
+    );
     const animating = Boolean(
       this.cameraFlight || this.ghostFlight || this.shellFlight || walkthroughRunning || this.walkFlight || keyboardWalking || saunaDoorMoving
     );
@@ -14831,7 +14858,7 @@ export class HouseScene {
     );
 
     const cameraBelowGround = this.camera.position.y < MIN_CAMERA_GROUND_CLEARANCE_M;
-    if (!controlsMoved && !animating && !activeInteraction && !this.needsRender && !cameraBelowGround) {
+    if (!controlsMoved && !animating && !activeInteraction && !fireFlickerDue && !this.needsRender && !cameraBelowGround) {
       return;
     }
 
@@ -14843,6 +14870,7 @@ export class HouseScene {
     this.stepCameraFlight();
     this.stepGhost();
     this.stepShell();
+    if (fireFlickerDue) this.stepWoodBurnerFire(performance.now());
     this.keepCameraAboveGround();
     this.renderer.render(this.scene, this.camera);
     this.publishDimensionLabels();

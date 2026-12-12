@@ -415,6 +415,47 @@ test.describe("3D Modular House Configurator", () => {
     expect(saunaDoorAlignment?.doorCount).toBe(1);
   });
 
+  test("adds, rotates, and removes the modern armchair in the interior", async ({ page, isMobile }) => {
+    test.skip(isMobile, "The desktop furniture panel gives the chair a stable selection target");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => {
+      localStorage.setItem("builder.onboarding", "seen");
+      localStorage.setItem("builder.cookies.consent", "essential");
+      localStorage.setItem("builder.sound.consent", "denied");
+    });
+    await page.reload();
+    const moodClose = page.locator("#btn-mood-close");
+    if (await moodClose.isVisible()) await moodClose.click();
+    await page.locator("#category-interior").click();
+    await page.locator("#interior-tab-furniture").click();
+    await page.locator("#interior-add-modern-armchair").click();
+    const chair = page.locator('[id^="interior-furniture-modern_armchair_"]').first();
+    await expect(chair).toBeVisible();
+    const state = () => page.evaluate(() => {
+      const stage = document.querySelector("#house-stage") as HTMLElement & { __vueParentComponent?: { setupState?: { store?: {
+        exportHouse: () => { placedInteriorFurniture: { id: string }[]; furnitureOverrides: Record<string, { yaw: number }> };
+      } } } };
+      return stage.__vueParentComponent?.setupState?.store?.exportHouse();
+    });
+    const id = (await state())!.placedInteriorFurniture[0].id;
+    await expect.poll(() => page.evaluate((chairId) => !!(window as any).__houseScene?.walkthroughFurniture?.children.find((item: any) => item.userData.furnitureId === chairId), id)).toBe(true);
+    await page.locator(`[id="interior-furniture-rotate-${id}"]`).click();
+    await expect.poll(async () => (await state())?.furnitureOverrides[id]?.yaw).toBeCloseTo(Math.PI / 4, 2);
+    await page.evaluate(() => {
+      const stage = document.querySelector("#house-stage") as HTMLElement & { __vueParentComponent?: { setupState?: { store?: {
+        exportHouse: () => unknown;
+        importHouse: (snapshot: unknown) => void;
+      } } } };
+      const store = stage.__vueParentComponent?.setupState?.store;
+      if (!store) throw new Error("Builder store unavailable");
+      store.importHouse(JSON.parse(JSON.stringify(store.exportHouse())));
+    });
+    await expect.poll(async () => (await state())?.placedInteriorFurniture[0]?.id).toBe(id);
+    await page.locator(`[id="interior-furniture-remove-${id}"]`).click();
+    await expect(chair).toHaveCount(0);
+    await expect.poll(async () => (await state())?.placedInteriorFurniture.length).toBe(0);
+  });
+
   test("keeps one opening glass door at a connected sauna", async ({ page, isMobile }) => {
     test.skip(isMobile, "The desktop walkthrough exposes the connected door rig");
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -602,6 +643,34 @@ test.describe("3D Modular House Configurator", () => {
     await page.locator("#terrace-front-roof").click();
     await expect(pergola).toHaveAttribute("aria-pressed", "false");
     await expect.poll(() => page.evaluate(() => !!(window as any).__houseScene?.houseGroup?.getObjectByName("terrace_pergola"))).toBe(false);
+  });
+
+  test("flickers the wood burner flame and local glow", async ({ page, isMobile }) => {
+    test.skip(isMobile, "The desktop interior exposes the hearth controls");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => {
+      localStorage.setItem("builder.onboarding", "seen");
+      localStorage.setItem("builder.cookies.consent", "essential");
+      localStorage.setItem("builder.sound.consent", "denied");
+    });
+    await page.reload();
+    const moodClose = page.locator("#btn-mood-close");
+    if (await moodClose.isVisible()) await moodClose.click();
+    await page.locator("#category-interior").click();
+    await page.locator("#interior-add-wood-burner").click();
+    const samples = await page.evaluate(() => {
+      const scene = (window as any).__houseScene;
+      const burner = scene.hearthGroup.children.find((item: any) => item.userData.interiorItemType === "wood_burner");
+      const flame = burner.getObjectByName("wood_burner_flame");
+      const light = burner.getObjectByName("wood_burner_fire_light");
+      scene.stepWoodBurnerFire(1000);
+      const first = { flame: flame.scale.y, light: light.intensity };
+      scene.stepWoodBurnerFire(1250);
+      return { first, second: { flame: flame.scale.y, light: light.intensity }, castsShadows: light.castShadow };
+    });
+    expect(samples.second.flame).not.toBe(samples.first.flame);
+    expect(samples.second.light).not.toBe(samples.first.light);
+    expect(samples.castsShadows).toBe(false);
   });
 
   test("places and moves the original chimney stack and wood burner", async ({ page, isMobile }) => {
