@@ -623,6 +623,122 @@ test.describe("3D Modular House Configurator", () => {
     expect(traversal.endZ, JSON.stringify(traversal)).toBeLessThan(traversal.doorZ - 0.4);
   });
 
+  test("opens the sauna yard door and walks onto the hot tub terrace", async ({ page, isMobile }) => {
+    test.skip(isMobile, "The desktop walkthrough exposes the sauna yard door");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => {
+      localStorage.setItem("builder.onboarding", "seen");
+      localStorage.setItem("builder.cookies.consent", "essential");
+      localStorage.setItem("builder.sound.consent", "denied");
+    });
+    await page.reload();
+    const moodClose = page.locator("#btn-mood-close");
+    if (await moodClose.isVisible()) await moodClose.click();
+    await page.evaluate(() => {
+      const stage = document.querySelector("#house-stage") as HTMLElement & {
+        __vueParentComponent?: { setupState?: { store?: {
+          exportHouse: () => any;
+          importHouse: (snapshot: unknown) => void;
+        } } };
+      };
+      const store = stage.__vueParentComponent?.setupState?.store;
+      if (!store) throw new Error("Builder store unavailable");
+      const snapshot = store.exportHouse();
+      snapshot.wallSlots["back-1"] = { ...snapshot.wallSlots["back-1"], type: "door", itemId: "BASTUDORR" };
+      snapshot.terraces = [{ side: "back", depth: 5, span: "full", roof: false,
+        building: "sauna", buildingPlacement: "left", hotTub: true }];
+      snapshot.placedRooms = {};
+      store.importHouse(snapshot);
+    });
+    await expect.poll(() => page.evaluate(() => (window as any).__houseScene?.terraceWalks?.[0]?.yardDoorMeshes?.length)).toBeGreaterThan(0);
+    const click = await page.evaluate(() => {
+      const scene = (window as any).__houseScene;
+      const terrace = scene.terraceWalks[0];
+      const leaf = terrace.yardDoorMeshes.find((mesh: any) => mesh.userData.saunaDoorLeaf);
+      if (!leaf) throw new Error("Sauna yard door leaf unavailable");
+      scene.startDoorWalkthrough("back-1");
+      scene.walkthrough.paused = true;
+      scene.walkthrough.enteredInterior = true;
+      const sauna = scene.saunaDoors.get("back-1");
+      sauna.openAmount = 0.92;
+      sauna.targetOpen = 0.92;
+      scene.applyDoorOpen("back-1", 0.92);
+      leaf.updateWorldMatrix(true, false);
+      const target = leaf.getWorldPosition(leaf.position.clone().set(0, 0, 0));
+      scene.camera.position.set(target.x, target.y, target.z + 0.8);
+      scene.controls.target.copy(target);
+      scene.camera.lookAt(target);
+      scene.controls.update();
+      scene.camera.updateMatrixWorld(true);
+      const projected = target.project(scene.camera);
+      const rect = scene.container.getBoundingClientRect();
+      return {
+        x: rect.left + ((projected.x + 1) / 2) * rect.width,
+        y: rect.top + ((1 - projected.y) / 2) * rect.height,
+        startZ: scene.camera.position.z
+      };
+    });
+    await page.mouse.click(click.x, click.y);
+    await expect.poll(() => page.evaluate(() => (window as any).__houseScene.terraceWalks[0].yardDoorOpen)).toBeGreaterThan(0.8);
+    expect(await page.evaluate(() => (window as any).__houseScene.terraceWalks[0].yardDoor.rotation.y)).toBeLessThan(-1);
+    const walk = await page.evaluate(() => {
+      const scene = (window as any).__houseScene;
+      const terrace = scene.terraceWalks[0];
+      const startZ = scene.camera.position.z;
+      scene.navKeys.add("ArrowUp");
+      for (let step = 0; step < 40; step += 1) {
+        scene.lastNavStepNow = performance.now() - 50;
+        scene.stepWalkthroughKeyboard();
+      }
+      scene.navKeys.delete("ArrowUp");
+      return {
+        startZ,
+        endZ: scene.camera.position.z,
+        deckMinZ: terrace.deckZone.minZ,
+        deckMaxZ: terrace.deckZone.maxZ,
+        tubDistance: Math.hypot(scene.camera.position.x - terrace.hotTub.x,
+          scene.camera.position.z - terrace.hotTub.z),
+        tubRadius: terrace.hotTub.radius
+      };
+    });
+    expect(walk.endZ, JSON.stringify(walk)).toBeLessThan(walk.deckMaxZ - 0.3);
+    expect(walk.endZ).toBeGreaterThanOrEqual(walk.deckMinZ);
+    expect(walk.tubDistance).toBeGreaterThanOrEqual(walk.tubRadius);
+    const closedDoorWalk = await page.evaluate(() => {
+      const scene = (window as any).__houseScene;
+      const terrace = scene.terraceWalks[0];
+      terrace.yardDoorOpen = 0;
+      terrace.yardDoorTarget = 0;
+      terrace.yardDoor.rotation.y = 0;
+      scene.navKeys.add("ArrowDown");
+      scene.lastNavStepNow = performance.now() - 50;
+      scene.stepWalkthroughKeyboard();
+      scene.navKeys.delete("ArrowDown");
+      return { z: scene.camera.position.z, deckMaxZ: terrace.deckZone.maxZ };
+    });
+    expect(closedDoorWalk.z).toBeLessThan(closedDoorWalk.deckMaxZ);
+    const deckPick = await page.evaluate(() => {
+      const scene = (window as any).__houseScene;
+      const terrace = scene.terraceWalks[0];
+      const point = scene.camera.position.clone().set(
+        (terrace.deckZone.minX + terrace.deckZone.maxX) / 2,
+        terrace.floorY + 0.006,
+        terrace.deckZone.minZ + 0.4
+      );
+      scene.camera.position.set(point.x, point.y + 1.5, point.z + 0.8);
+      scene.camera.lookAt(point);
+      scene.camera.updateMatrixWorld(true);
+      const rect = scene.container.getBoundingClientRect();
+      return {
+        picked: scene.walkablePointAt(rect.left + rect.width / 2, rect.top + rect.height / 2),
+        point: { x: point.x, y: point.y, z: point.z },
+        zone: terrace.deckZone,
+        tub: terrace.hotTub
+      };
+    });
+    expect(deckPick.picked?.inTerrace, JSON.stringify(deckPick)).toBe(true);
+  });
+
   test("switches a terrace between solid roof and open pergola", async ({ page, isMobile }) => {
     test.skip(isMobile, "The desktop terrace panel exposes the roof choices");
     await page.setViewportSize({ width: 1440, height: 900 });

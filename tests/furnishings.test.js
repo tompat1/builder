@@ -153,7 +153,8 @@ test('connected sauna doorways keep one door leaf and preserve the linked walk-t
   assert.match(sceneSrc, /for \(const casing of connectedDoorCasings\) casing\.visible = false/);
   assert.match(sceneSrc, /saunaDoorGroup\.visible = false;\s*saunaDoorGroup = null;/);
   assert.match(sceneSrc, /connectedDoorRig\.pivot\.add\(glassLeaf\)/);
-  assert.match(sceneSrc, /if \(entry\.openAmount > 0\.45\) \{\s*extraWalkZones\.push\(entry\.corridorZone,\s*entry\.walkZone\)/);
+  assert.match(sceneSrc, /if \(entry\.openAmount > 0\.45\) extraWalkZones\.push\(entry\.corridorZone\)/);
+  assert.match(sceneSrc, /if \(entry\.openAmount > 0\.45 \|\| inSauna\) extraWalkZones\.push\(entry\.walkZone\)/);
 });
 
 test('bedModel always keeps head-to-foot length longer than headboard width with realistic proportions', () => {

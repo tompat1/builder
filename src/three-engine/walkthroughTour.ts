@@ -654,6 +654,12 @@ export interface WalkZone {
   maxZ: number;
 }
 
+export interface WalkObstacleCircle {
+  x: number;
+  z: number;
+  radius: number;
+}
+
 export interface FirstPersonKeyboardMoveInput {
   position: { x: number; y: number; z: number };
   target: { x: number; y: number; z: number };
@@ -661,6 +667,7 @@ export interface FirstPersonKeyboardMoveInput {
   wallMarginM: number;
   /** Optional extra walkable interior zones (e.g. an open connected sauna & doorway corridor). */
   extraWalkZones?: WalkZone[];
+  blockedCircles?: WalkObstacleCircle[];
   /** +1 = forward (ArrowUp), -1 = backward (ArrowDown), 0 = stationary */
   forwardInput: number;
   /** +1 = turn left / CCW (ArrowLeft), -1 = turn right / CW (ArrowRight), 0 = straight */
@@ -737,7 +744,8 @@ export function stepFirstPersonKeyboardMove(input: FirstPersonKeyboardMoveInput)
       nextZ = Math.min(houseZone.maxZ, Math.max(houseZone.minZ, propZ));
     } else {
       const zones = [houseZone, ...extras];
-      const inAny = (x: number, z: number) => zones.some((zone) => pointInWalkZone(x, z, zone));
+      const inAny = (x: number, z: number) => zones.some((zone) => pointInWalkZone(x, z, zone))
+        && !(input.blockedCircles ?? []).some((circle) => Math.hypot(x - circle.x, z - circle.z) < circle.radius);
       if (inAny(propX, propZ)) {
         nextX = propX;
         nextZ = propZ;
@@ -747,8 +755,12 @@ export function stepFirstPersonKeyboardMove(input: FirstPersonKeyboardMoveInput)
         nextZ = propZ;
       } else {
         const curZone = zones.find((zone) => pointInWalkZone(nextX, nextZ, zone)) ?? houseZone;
-        nextX = Math.min(curZone.maxX, Math.max(curZone.minX, propX));
-        nextZ = Math.min(curZone.maxZ, Math.max(curZone.minZ, propZ));
+        const clampedX = Math.min(curZone.maxX, Math.max(curZone.minX, propX));
+        const clampedZ = Math.min(curZone.maxZ, Math.max(curZone.minZ, propZ));
+        if (inAny(clampedX, clampedZ)) {
+          nextX = clampedX;
+          nextZ = clampedZ;
+        }
       }
     }
   }

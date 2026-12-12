@@ -324,6 +324,30 @@ test('open connected sauna door allows walking through the back wall into the sa
   assert.match(cabinSrc, /saunaWalkFloor/);
 });
 
+test('open sauna yard door connects the sauna to the deck and avoids the hot tub', () => {
+  const shell = { x: 0, z: 0, widthM: 6, depthM: 6.6 };
+  const saunaZone = { minX: -1.1, maxX: 1.1, minZ: -5.2, maxZ: -3.4 };
+  const yardCorridor = { minX: -0.4, maxX: 0.4, minZ: -5.65, maxZ: -4.95 };
+  const deckZone = { minX: -2.5, maxX: 2.5, minZ: -7.3, maxZ: -5.3 };
+  const step = (z, zones, blockedCircles = []) => stepFirstPersonKeyboardMove({
+    position: { x: 0, y: 1.82, z },
+    target: { x: 0, y: 1.82, z: z - FIRST_PERSON_PIVOT_M },
+    shell,
+    wallMarginM: 0.3,
+    extraWalkZones: zones,
+    blockedCircles,
+    forwardInput: 1,
+    turnInput: 0,
+    dtSec: 0.05,
+    moveSpeedMps: 2
+  });
+  assert.ok(step(-5.18, [saunaZone, yardCorridor, deckZone]).position.z < -5.2);
+  assert.ok(step(-5.18, [saunaZone]).position.z >= -5.2);
+  assert.ok(step(-5.5, [saunaZone, yardCorridor, deckZone], [
+    { x: 0, z: -6, radius: 0.45 }
+  ]).position.z > -5.6, 'Cannot step into the hot tub');
+});
+
 test('walkthrough always frames closed bathroom straight through its doorway and includes connected sauna tour stages', () => {
   const stages = buildWalkthroughStages({
     doorPos: { x: -1.5, y: 1.3, z: 3.3 },

@@ -280,6 +280,7 @@ export function addTerraceCabin(group: THREE.Group, options: TerraceCabinOptions
       group.add(doorTargetGroup);
     }
     addDoor(doorTargetGroup, {
+      walkthroughExit: sauna && entry.wall === 'yard',
       normal: doorWall.along === 'z' ? 'x' : 'z',
       face: doorWall.face,
       sign: doorWall.faceSign,
@@ -1174,8 +1175,10 @@ function addDoor(
     glassMat: THREE.Material;
     trimMat: THREE.Material;
     leafMat: THREE.Material;
+    walkthroughExit?: boolean;
   }
 ) {
+  const movingParts: THREE.Object3D[] = [];
   const height = spec.head - spec.sill;
   const y = (spec.sill + spec.head) / 2;
   const leafSize: [number, number, number] = spec.normal === 'x'
@@ -1205,6 +1208,7 @@ function addDoor(
   leaf.castShadow = !spec.glass;
   leaf.userData.saunaDoorLeaf = true;
   group.add(leaf);
+  movingParts.push(leaf);
 
   if (spec.doorType === 'lervik') {
     const slitSize: [number, number, number] = spec.normal === 'x'
@@ -1214,6 +1218,7 @@ function addDoor(
     if (spec.normal === 'x') slit.position.set(spec.face + spec.sign * 0.036, y + 0.05, spec.along);
     else slit.position.set(spec.along, y + 0.05, spec.face + spec.sign * 0.036);
     group.add(slit);
+    movingParts.push(slit);
   } else if (spec.doorType === 'stehag') {
     const barW = spec.width - 0.06;
     const barH = height - 0.06;
@@ -1225,6 +1230,7 @@ function addDoor(
     if (spec.normal === 'x') vBar.position.set(spec.face + spec.sign * 0.04, y + 0.01, spec.along);
     else vBar.position.set(spec.along, y + 0.01, spec.face + spec.sign * 0.04);
     group.add(vBar);
+    movingParts.push(vBar);
     for (const dy of [-barH * 0.22, barH * 0.22]) {
       const hSize: [number, number, number] = spec.normal === 'x'
         ? [0.024, barThick, barW]
@@ -1233,6 +1239,7 @@ function addDoor(
       if (spec.normal === 'x') hBar.position.set(spec.face + spec.sign * 0.04, y + dy + 0.01, spec.along);
       else hBar.position.set(spec.along, y + dy + 0.01, spec.face + spec.sign * 0.04);
       group.add(hBar);
+      movingParts.push(hBar);
     }
   }
 
@@ -1241,5 +1248,23 @@ function addDoor(
     if (spec.normal === 'x') handle.position.set(spec.face + spec.sign * 0.05, spec.sill + 0.95, spec.along + spec.width * 0.28);
     else handle.position.set(spec.along + spec.width * 0.28, spec.sill + 0.95, spec.face + spec.sign * 0.05);
     group.add(handle);
+    movingParts.push(handle);
+  }
+
+  if (spec.walkthroughExit && spec.normal === 'z') {
+    const hingeX = spec.along - spec.width / 2;
+    const pivot = new THREE.Group();
+    pivot.name = 'sauna-yard-door';
+    pivot.position.x = hingeX;
+    pivot.userData.saunaYardDoor = true;
+    pivot.userData.doorAlong = spec.along;
+    pivot.userData.doorFace = spec.face;
+    pivot.userData.doorWidth = spec.width;
+    for (const part of movingParts) {
+      group.remove(part);
+      part.position.x -= hingeX;
+      pivot.add(part);
+    }
+    group.add(pivot);
   }
 }
