@@ -417,6 +417,15 @@ test.describe("3D Modular House Configurator", () => {
 
   test("keeps one opening glass door at a connected sauna", async ({ page, isMobile }) => {
     test.skip(isMobile, "The desktop walkthrough exposes the connected door rig");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.evaluate(() => {
+      localStorage.setItem("builder.onboarding", "seen");
+      localStorage.setItem("builder.cookies.consent", "essential");
+      localStorage.setItem("builder.sound.consent", "denied");
+    });
+    await page.reload();
+    const moodClose = page.locator("#btn-mood-close");
+    if (await moodClose.isVisible()) await moodClose.click();
     await page.evaluate(() => {
       const stage = document.querySelector("#house-stage") as HTMLElement & {
         __vueParentComponent?: { setupState?: { store?: {
@@ -468,6 +477,7 @@ test.describe("3D Modular House Configurator", () => {
       const rig = scene.doorRigs.get("back-1");
       const entry = scene.saunaDoors.get("back-1");
       const bathroom = scene.interiorGroup.children.find((child: any) => child.userData.roomId === "linked-bathroom");
+      const hostDoorPanel = scene.wallsGroup.children.find((child: any) => child.userData.slotId === "back-1");
       rig?.parent.updateWorldMatrix(true, false);
       const hostPosition = rig?.localCenter.clone().applyMatrix4(rig.parent.matrixWorld);
       if (hostPosition) scene.houseGroup.worldToLocal(hostPosition);
@@ -479,6 +489,9 @@ test.describe("3D Modular House Configurator", () => {
       return {
         visibleLeaves: rig?.pivot.children.filter((child: any) => child.visible).length,
         glassLeaves: rig?.pivot.children.filter((child: any) => child.visible && child.userData.connectedSaunaDoorLeaf).length,
+        visibleDoorCasings: hostDoorPanel?.children.filter((child: any) =>
+          child.userData.connectedSaunaDoorCasing && child.visible
+        ).length ?? 0,
         cabinLeaf: entry?.saunaDoorGroup?.visible ?? false,
         bathroomLeaves: scene.walkthroughFurniture.children.filter((child: any) => String(child.userData.furnitureId).endsWith(":sauna-door")).length,
         bathroomSaunaSlotId: bathroom?.userData.bathroomSaunaDoorSlotId,
@@ -493,7 +506,13 @@ test.describe("3D Modular House Configurator", () => {
     });
     await expect.poll(async () => (await linked()).glassLeaves).toBe(1);
     const alignment = await linked();
-    expect(alignment).toMatchObject({ visibleLeaves: 1, glassLeaves: 1, cabinLeaf: false, bathroomLeaves: 0 });
+    expect(alignment).toMatchObject({
+      visibleLeaves: 1,
+      glassLeaves: 1,
+      visibleDoorCasings: 0,
+      cabinLeaf: false,
+      bathroomLeaves: 0
+    });
     expect(alignment.bathroomSaunaSlotId).toBe("back-1");
     if (
       typeof alignment.bathroomOpeningCenter !== "number"
@@ -505,9 +524,62 @@ test.describe("3D Modular House Configurator", () => {
     expect(alignment.bathroomOpeningCenter).toBeCloseTo(alignment.hostOpeningCenter, 5);
     expect(alignment.partitionHeaderCenter).toBeCloseTo(alignment.hostOpeningCenter, 5);
     expect(alignment.partitionHeaderWidth).toBeCloseTo(alignment.hostDoorWidth, 5);
-    await page.evaluate(() => (window as any).__houseScene.toggleSaunaDoor("back-1"));
+
+    const doorClick = await page.evaluate(() => {
+      const scene = (window as any).__houseScene;
+      const rig = scene.doorRigs.get("back-1");
+      const glassLeaf = rig?.pivot.children.find((child: any) => child.userData.connectedSaunaDoorLeaf);
+      if (!rig || !glassLeaf) throw new Error("Connected sauna glass door unavailable");
+      let targetMesh: any;
+      glassLeaf.traverse((child: any) => {
+        if (!targetMesh && child.isMesh) targetMesh = child;
+      });
+      if (!targetMesh) throw new Error("Connected sauna glass door has no interactive mesh");
+
+      scene.startDoorWalkthrough("back-1");
+      scene.walkthrough.paused = true;
+      scene.walkthrough.enteredInterior = true;
+      rig.parent.updateWorldMatrix(true, true);
+      const target = targetMesh.getWorldPosition(targetMesh.position.clone().set(0, 0, 0));
+      scene.camera.position.set(target.x, target.y, target.z + 1);
+      scene.controls.target.copy(target);
+      scene.camera.lookAt(target);
+      scene.controls.update();
+      scene.camera.updateMatrixWorld(true);
+
+      const projected = target.project(scene.camera);
+      const rect = scene.container.getBoundingClientRect();
+      const x = rect.left + ((projected.x + 1) / 2) * rect.width;
+      const y = rect.top + ((1 - projected.y) / 2) * rect.height;
+      return { x, y, slotId: scene.doorSlotAt(x, y) };
+    });
+    expect(doorClick.slotId).toBe("back-1");
+    await page.mouse.click(doorClick.x, doorClick.y);
     await expect.poll(async () => (await linked()).openAmount).toBeGreaterThan(0.8);
-    expect((await linked()).leafAngle).toBeGreaterThan(0);
+    const traversal = await page.evaluate(() => {
+      const scene = (window as any).__houseScene;
+      const rig = scene.doorRigs.get("back-1");
+      const doorPosition = rig.localCenter.clone().applyMatrix4(rig.parent.matrixWorld);
+      const startZ = scene.camera.position.z;
+      const startX = scene.camera.position.x;
+      scene.navKeys.add("ArrowUp");
+      for (let step = 0; step < 40; step += 1) {
+        scene.lastNavStepNow = performance.now() - 50;
+        scene.stepWalkthroughKeyboard();
+      }
+      scene.navKeys.delete("ArrowUp");
+      return {
+        doorX: doorPosition.x,
+        doorZ: doorPosition.z,
+        startX,
+        endX: scene.camera.position.x,
+        startZ,
+        endZ: scene.camera.position.z,
+        leafAngle: rig.pivot.rotation.y
+      };
+    });
+    expect(traversal.leafAngle).toBeGreaterThan(0);
+    expect(traversal.endZ, JSON.stringify(traversal)).toBeLessThan(traversal.doorZ - 0.4);
   });
 
   test("switches a terrace between solid roof and open pergola", async ({ page, isMobile }) => {

@@ -5740,6 +5740,16 @@ export class HouseScene {
 
       if (terrace.building === 'sauna' && houseDoorSpec?.slotId) {
         const slotId = houseDoorSpec.slotId;
+        const hostDoorPanel = this.wallsGroup.children.find((child) => child.userData.slotId === slotId);
+        const connectedDoorCasings = hostDoorPanel?.children.filter(
+          (child) => child.userData.connectedSaunaDoorCasing === true
+        ) ?? [];
+        for (const casing of connectedDoorCasings) casing.visible = false;
+        if (connectedDoorCasings.length > 0) {
+          const casingSet = new Set(connectedDoorCasings);
+          this.interactivePanels = this.interactivePanels.filter((panel) => !casingSet.has(panel));
+        }
+
         const connectedDoorRig = this.doorRigs.get(slotId);
         if (connectedDoorRig?.kind === 'hinged') {
           // Use the existing animated house-door pivot for the sole glass leaf.
@@ -5753,6 +5763,11 @@ export class HouseScene {
             0
           );
           connectedDoorRig.pivot.add(glassLeaf);
+          glassLeaf.traverse((child) => {
+            if (child instanceof THREE.Mesh) {
+              this.markSelectable(child, { slotId, connectedSaunaDoorLeaf: true });
+            }
+          });
           connectedDoorRig.openValue = connectedSaunaDoorOpenValue(
             connectedDoorRig.closedValue,
             connectedDoorRig.openValue
@@ -6930,7 +6945,12 @@ export class HouseScene {
       mesh.position.set(x, y, board.z);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      mesh.userData = { ...parent.userData, panelGroup: parent, paintTarget: 'frame' };
+      mesh.userData = {
+        ...parent.userData,
+        panelGroup: parent,
+        paintTarget: 'frame',
+        connectedSaunaDoorCasing: kind === 'door'
+      };
       parent.add(mesh);
       this.interactivePanels.push(mesh);
     }

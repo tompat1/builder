@@ -148,6 +148,9 @@ test('connected sauna doorways keep one door leaf and preserve the linked walk-t
   assert.match(sceneSrc, /fixtureType === 'sauna-door' && typeof linkedSaunaSlotId === 'string'\) continue/);
   assert.match(sceneSrc, /linkedSaunaDoorOpening\(saunaDoorWall,\s*wallRuns\[saunaDoorWall\],\s*place,\s*open\[saunaDoorWall\]\)/);
   assert.match(sceneSrc, /this\.refreshConnectedSaunaBathroomRooms\(\)/);
+  assert.match(sceneSrc, /this\.markSelectable\(child,\s*\{\s*slotId,\s*connectedSaunaDoorLeaf: true\s*\}\)/);
+  assert.match(sceneSrc, /connectedSaunaDoorCasing: kind === 'door'/);
+  assert.match(sceneSrc, /for \(const casing of connectedDoorCasings\) casing\.visible = false/);
   assert.match(sceneSrc, /saunaDoorGroup\.visible = false;\s*saunaDoorGroup = null;/);
   assert.match(sceneSrc, /connectedDoorRig\.pivot\.add\(glassLeaf\)/);
   assert.match(sceneSrc, /if \(entry\.openAmount > 0\.45\) \{\s*extraWalkZones\.push\(entry\.corridorZone,\s*entry\.walkZone\)/);
