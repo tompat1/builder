@@ -281,6 +281,7 @@ export function addTerraceCabin(group: THREE.Group, options: TerraceCabinOptions
     }
     addDoor(doorTargetGroup, {
       walkthroughExit: sauna && entry.wall === 'yard',
+      yardDoorHingeOnRight: isLeft,
       normal: doorWall.along === 'z' ? 'x' : 'z',
       face: doorWall.face,
       sign: doorWall.faceSign,
@@ -1176,6 +1177,7 @@ function addDoor(
     trimMat: THREE.Material;
     leafMat: THREE.Material;
     walkthroughExit?: boolean;
+    yardDoorHingeOnRight?: boolean;
   }
 ) {
   const movingParts: THREE.Object3D[] = [];
@@ -1245,14 +1247,17 @@ function addDoor(
 
   if (spec.sauna || spec.glass) {
     const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.36, 10), spec.trimMat);
-    if (spec.normal === 'x') handle.position.set(spec.face + spec.sign * 0.05, spec.sill + 0.95, spec.along + spec.width * 0.28);
-    else handle.position.set(spec.along + spec.width * 0.28, spec.sill + 0.95, spec.face + spec.sign * 0.05);
+    const handleAlong = spec.along + spec.width * (spec.walkthroughExit && spec.yardDoorHingeOnRight ? -0.28 : 0.28);
+    if (spec.normal === 'x') handle.position.set(spec.face + spec.sign * 0.05, spec.sill + 0.95, handleAlong);
+    else handle.position.set(handleAlong, spec.sill + 0.95, spec.face + spec.sign * 0.05);
     group.add(handle);
     movingParts.push(handle);
   }
 
   if (spec.walkthroughExit && spec.normal === 'z') {
-    const hingeX = spec.along - spec.width / 2;
+    // Hinge on the free side of the sauna entrance. The opposite jamb sits
+    // beside the house wall, where an outward swing would park the leaf.
+    const hingeX = spec.along + spec.width * (spec.yardDoorHingeOnRight ? 0.5 : -0.5);
     const pivot = new THREE.Group();
     pivot.name = 'sauna-yard-door';
     pivot.position.x = hingeX;
@@ -1260,6 +1265,7 @@ function addDoor(
     pivot.userData.doorAlong = spec.along;
     pivot.userData.doorFace = spec.face;
     pivot.userData.doorWidth = spec.width;
+    pivot.userData.openSign = spec.yardDoorHingeOnRight ? 1 : -1;
     for (const part of movingParts) {
       group.remove(part);
       part.position.x -= hingeX;

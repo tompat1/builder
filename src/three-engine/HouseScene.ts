@@ -14373,10 +14373,12 @@ export class HouseScene {
       const yardDiff = entry.yardDoorTarget - entry.yardDoorOpen;
       if (Math.abs(yardDiff) > 0.005) {
         entry.yardDoorOpen += Math.sign(yardDiff) * Math.min(Math.abs(yardDiff), 0.045);
-        if (entry.yardDoor) entry.yardDoor.rotation.y = -entry.yardDoorOpen * Math.PI * 0.62;
+        if (entry.yardDoor) entry.yardDoor.rotation.y = entry.yardDoorOpen
+          * Number(entry.yardDoor.userData.openSign ?? -1) * Math.PI * 0.48;
       } else if (entry.yardDoorOpen !== entry.yardDoorTarget) {
         entry.yardDoorOpen = entry.yardDoorTarget;
-        if (entry.yardDoor) entry.yardDoor.rotation.y = -entry.yardDoorOpen * Math.PI * 0.62;
+        if (entry.yardDoor) entry.yardDoor.rotation.y = entry.yardDoorOpen
+          * Number(entry.yardDoor.userData.openSign ?? -1) * Math.PI * 0.48;
       }
       for (const door of entry.houseDoors) {
         const diff = door.target - door.open;

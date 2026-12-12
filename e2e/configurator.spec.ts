@@ -680,7 +680,7 @@ test.describe("3D Modular House Configurator", () => {
     });
     await page.mouse.click(click.x, click.y);
     await expect.poll(() => page.evaluate(() => (window as any).__houseScene.terraceWalks[0].yardDoorOpen)).toBeGreaterThan(0.8);
-    expect(await page.evaluate(() => (window as any).__houseScene.terraceWalks[0].yardDoor.rotation.y)).toBeLessThan(-1);
+    expect(await page.evaluate(() => (window as any).__houseScene.terraceWalks[0].yardDoor.rotation.y)).toBeGreaterThan(1);
     const walk = await page.evaluate(() => {
       const scene = (window as any).__houseScene;
       const terrace = scene.terraceWalks[0];
@@ -737,6 +737,48 @@ test.describe("3D Modular House Configurator", () => {
       };
     });
     expect(deckPick.picked?.inTerrace, JSON.stringify(deckPick)).toBe(true);
+    const returnClick = await page.evaluate(() => {
+      const scene = (window as any).__houseScene;
+      const terrace = scene.terraceWalks[0];
+      const leaf = terrace.yardDoorMeshes.find((mesh: any) => mesh.userData.saunaDoorLeaf);
+      leaf.updateWorldMatrix(true, false);
+      const target = leaf.getWorldPosition(scene.camera.position.clone().set(0, 0, 0));
+      scene.camera.position.set(target.x, target.y, target.z - 0.8);
+      scene.controls.target.copy(target);
+      scene.camera.lookAt(target);
+      scene.controls.update();
+      scene.camera.updateMatrixWorld(true);
+      const doorZ = target.z;
+      const projected = target.project(scene.camera);
+      const rect = scene.container.getBoundingClientRect();
+      return {
+        x: rect.left + ((projected.x + 1) / 2) * rect.width,
+        y: rect.top + ((1 - projected.y) / 2) * rect.height,
+        doorZ
+      };
+    });
+    await page.mouse.click(returnClick.x, returnClick.y);
+    await expect.poll(() => page.evaluate(() => {
+      const scene = (window as any).__houseScene;
+      return { open: scene.terraceWalks[0].yardDoorOpen, target: scene.terraceWalks[0].yardDoorTarget };
+    })).toMatchObject({ open: expect.any(Number), target: 0.92 });
+    const reopened = await page.evaluate(() => {
+      const scene = (window as any).__houseScene;
+      for (let step = 0; step < 25; step += 1) scene.stepTerraceDoors();
+      return scene.terraceWalks[0].yardDoorOpen;
+    });
+    expect(reopened).toBeGreaterThan(0.8);
+    const returnWalk = await page.evaluate(() => {
+      const scene = (window as any).__houseScene;
+      scene.navKeys.add("ArrowUp");
+      for (let step = 0; step < 20; step += 1) {
+        scene.lastNavStepNow = performance.now() - 50;
+        scene.stepWalkthroughKeyboard();
+      }
+      scene.navKeys.delete("ArrowUp");
+      return { x: scene.camera.position.x, z: scene.camera.position.z };
+    });
+    expect(returnWalk.z).toBeGreaterThan(returnClick.doorZ + 0.2);
   });
 
   test("switches a terrace between solid roof and open pergola", async ({ page, isMobile }) => {
