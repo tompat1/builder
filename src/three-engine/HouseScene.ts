@@ -713,6 +713,7 @@ export class HouseScene {
     yardDoorMeshes: THREE.Object3D[];
     yardDoorOpen: number;
     yardDoorTarget: number;
+    lastDoorStepNow: number;
     yardCorridor: WalkZone | null;
     saunaSlotId: string | null;
     houseDoors: { slotId: string; corridor: WalkZone; open: number; target: number }[];
@@ -5980,6 +5981,7 @@ export class HouseScene {
       yardDoorMeshes,
       yardDoorOpen: 0,
       yardDoorTarget: 0,
+      lastDoorStepNow: 0,
       yardCorridor,
       saunaSlotId: houseDoorSpec?.slotId ?? null,
       houseDoors
@@ -13642,6 +13644,7 @@ export class HouseScene {
     for (const terrace of this.terraceWalks) {
       terrace.yardDoorOpen = 0;
       terrace.yardDoorTarget = 0;
+      terrace.lastDoorStepNow = 0;
       if (terrace.yardDoor) terrace.yardDoor.rotation.y = 0;
       for (const door of terrace.houseDoors) {
         door.open = 0;
@@ -14369,10 +14372,16 @@ export class HouseScene {
   }
 
   private stepTerraceDoors() {
+    const now = performance.now();
     for (const entry of this.terraceWalks) {
+      const dt = entry.lastDoorStepNow > 0
+        ? Math.min(0.25, Math.max(0.008, (now - entry.lastDoorStepNow) / 1000))
+        : 1 / 60;
+      entry.lastDoorStepNow = now;
+      const maxStep = dt * 1.75;
       const yardDiff = entry.yardDoorTarget - entry.yardDoorOpen;
       if (Math.abs(yardDiff) > 0.005) {
-        entry.yardDoorOpen += Math.sign(yardDiff) * Math.min(Math.abs(yardDiff), 0.045);
+        entry.yardDoorOpen += Math.sign(yardDiff) * Math.min(Math.abs(yardDiff), maxStep);
         if (entry.yardDoor) entry.yardDoor.rotation.y = entry.yardDoorOpen
           * Number(entry.yardDoor.userData.openSign ?? -1) * Math.PI * 0.48;
       } else if (entry.yardDoorOpen !== entry.yardDoorTarget) {
@@ -14383,7 +14392,7 @@ export class HouseScene {
       for (const door of entry.houseDoors) {
         const diff = door.target - door.open;
         if (Math.abs(diff) > 0.005) {
-          door.open += Math.sign(diff) * Math.min(Math.abs(diff), 0.045);
+          door.open += Math.sign(diff) * Math.min(Math.abs(diff), maxStep);
           this.applyDoorOpen(door.slotId, door.open);
         } else if (door.open !== door.target) {
           door.open = door.target;

@@ -764,7 +764,10 @@ test.describe("3D Modular House Configurator", () => {
     })).toMatchObject({ open: expect.any(Number), target: 0.92 });
     const reopened = await page.evaluate(() => {
       const scene = (window as any).__houseScene;
-      for (let step = 0; step < 25; step += 1) scene.stepTerraceDoors();
+      for (let step = 0; step < 25; step += 1) {
+        scene.terraceWalks[0].lastDoorStepNow = performance.now() - 50;
+        scene.stepTerraceDoors();
+      }
       return scene.terraceWalks[0].yardDoorOpen;
     });
     expect(reopened).toBeGreaterThan(0.8);
