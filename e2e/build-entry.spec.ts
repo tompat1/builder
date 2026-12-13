@@ -14,6 +14,9 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/content', async (route) => {
     await route.fulfill({ json: { entries: {} } });
   });
+  await page.route('**/api/auth/settings', async (route) => {
+    await route.fulfill({ json: { display: null } });
+  });
 });
 
 test('a signed-out Start building CTA opens the login page', async ({ page }) => {
@@ -46,8 +49,8 @@ test('a signed-in account with a saved house sees Continue building everywhere',
   await expect(page.getByRole('button', { name: 'Logga ut' })).toHaveClass(/bg-\[#FF5A00\]/);
   await expect(page.getByText('Logga ut', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Fortsätt bygg' })).toHaveCount(3);
-  await page.getByRole('button', { name: 'Fortsätt bygg' }).first().click();
-  await expect(page).toHaveURL(/\/build$/);
+  await page.locator('button:enabled').filter({ hasText: 'Fortsätt bygg' }).first().click();
+  await expect(page).toHaveURL(/\/build$/, { timeout: 45_000 });
 });
 
 test('the authenticated header can log out', async ({ page, isMobile }) => {

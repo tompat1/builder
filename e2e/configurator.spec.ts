@@ -6,6 +6,8 @@ test.describe("3D Modular House Configurator", () => {
   });
 
   test("renders 3D canvas and header UI controls with Builder branding", async ({ page }) => {
+    const moodClose = page.locator("#btn-mood-close");
+    if (await moodClose.isVisible()) await moodClose.click();
     // Canvas WebGL element rendered
     const canvas = page.locator("canvas");
     await expect(canvas).toBeVisible();
