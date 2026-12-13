@@ -49,7 +49,8 @@ test('a signed-in account with a saved house sees Continue building everywhere',
   await expect(page.getByRole('button', { name: 'Logga ut' })).toHaveClass(/bg-\[#FF5A00\]/);
   await expect(page.getByText('Logga ut', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Fortsätt bygg' })).toHaveCount(3);
-  await page.locator('button:enabled').filter({ hasText: 'Fortsätt bygg' }).first().click();
+  if (isMobile) await page.getByRole('button', { name: 'Stäng' }).click();
+  await page.getByRole('button', { name: 'Fortsätt bygg' }).nth(1).click();
   await expect(page).toHaveURL(/\/build$/, { timeout: 45_000 });
 });
 

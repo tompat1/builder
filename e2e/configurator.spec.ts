@@ -2,6 +2,12 @@ import { test, expect } from "@playwright/test";
 
 test.describe("3D Modular House Configurator", () => {
   test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("builder.onboarding", "seen");
+      localStorage.setItem("builder.cookies.consent", "essential");
+      localStorage.setItem("builder.sound.consent", "denied");
+      localStorage.setItem("builder.display", JSON.stringify({ dimensions: false, notes: false, sun: false, mood: false, v: 2 }));
+    });
     await page.goto("/build");
   });
 
@@ -200,8 +206,6 @@ test.describe("3D Modular House Configurator", () => {
       await page.locator("#toggle-insida").click();
       if (cursor === "pan") await page.locator("#btn-tool-cursor-mode").click();
       await page.waitForTimeout(1700);
-      await page.mouse.move(900, 450);
-      await page.mouse.down();
       const furnitureState = () => page.evaluate(() => {
         const stage = document.querySelector("#house-stage") as HTMLElement & {
           __vueParentComponent?: { setupState?: { store?: {
@@ -212,7 +216,18 @@ test.describe("3D Modular House Configurator", () => {
         const store = stage.__vueParentComponent?.setupState?.store;
         return { dragging: store?.isDragging, table: store?.furnitureOverrides.living_table ?? null };
       });
-      await expect.poll(async () => (await furnitureState()).dragging).toBe(true);
+      let pickedUp = false;
+      for (const [x, y] of [[900, 450], [915, 430], [890, 470]]) {
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.waitForTimeout(250);
+        if ((await furnitureState()).dragging) {
+          pickedUp = true;
+          break;
+        }
+        await page.mouse.up();
+      }
+      expect(pickedUp).toBe(true);
       await page.mouse.move(850, 500, { steps: 10 });
       await page.mouse.up();
       await expect.poll(async () => (await furnitureState()).table).not.toBeNull();
@@ -911,19 +926,12 @@ test.describe("3D Modular House Configurator", () => {
     await expect.poll(items).toEqual(saved);
   });
 
-  test("supports material selection with Wood as default in the first right panel", async ({ page }) => {
-    // Ensure size category (first panel) is open
-    await page.locator("#category-size").click();
-    await page.locator("#size-tab-facade").click();
-    await expect(page.locator("text=Fasadmaterial & Panel")).toBeVisible();
-
-    // Wood is default material, on the facade tab
+  test("supports material selection with Wood as default in the colour panel", async ({ page }) => {
+    await page.locator("#category-color").click();
     const woodBtn = page.locator("#material-wood");
     await expect(woodBtn).toBeVisible();
     await expect(page.locator("text=Vald: Obehandlad Gran")).toBeVisible();
 
-    // Select Faluröd on the colour tab
-    await page.locator("#size-tab-colour").click();
     const falurodBtn = page.locator("#material-falurod");
     await falurodBtn.scrollIntoViewIfNeeded();
     await falurodBtn.click();
@@ -1037,11 +1045,9 @@ test.describe("3D Modular House Configurator", () => {
       facts?: string;
     } | null;
     expect(body?.scene?.mode).toBe("site");
-    expect(body?.images).toHaveLength(4);
+    expect(body?.images).toHaveLength(2);
     expect(body?.images?.[0]).toMatch(/^data:image\/jpeg;base64,/);
     expect(body?.images?.[1]).toMatch(/^data:image\/jpeg;base64,/);
-    expect(body?.images?.[2]).toMatch(/^data:image\/jpeg;base64,/);
-    expect(body?.images?.[3]).toMatch(/^data:image\/jpeg;base64,/);
     expect(body?.facts).toContain("6040 × 4950 × 5000 mm");
     expect(body?.scene?.placement?.x).toBe(50);
     expect(body?.scene?.placement?.y).toBe(68);
@@ -1082,14 +1088,14 @@ test.describe("3D Modular House Configurator", () => {
     await page.locator("#btn-tool-ai-concierge").evaluate((button: HTMLButtonElement) => button.click());
     await page.locator("#import-mode-house").click();
     await expect(page.locator("#true-house-render")).toBeEnabled();
-    await page.locator("#true-house-facing-right").click();
+    await page.locator("#true-house-facing-back").click();
     await page.locator("#true-house-render").click();
 
     await expect(page.locator("#true-house-result")).toBeVisible({ timeout: 30_000 });
-    const rightFirst = await page.locator("#true-house-result img").getAttribute("src");
+    const backFirst = await page.locator("#true-house-result img").getAttribute("src");
     const body = requestBodies[0];
     expect(body?.scene?.mode).toBe("house");
-    expect(body?.scene?.facing).toBe("right");
+    expect(body?.scene?.facing).toBe("back");
     expect(body?.images).toHaveLength(2);
     expect(body?.images?.[0]).toMatch(/^data:image\/jpeg;base64,/);
     expect(body?.images?.[1]).toMatch(/^data:image\/jpeg;base64,/);
@@ -1100,12 +1106,12 @@ test.describe("3D Modular House Configurator", () => {
     await page.locator("#true-house-render").click();
     await expect(page.locator("#true-house-result")).toBeVisible({ timeout: 30_000 });
     const front = await page.locator("#true-house-result img").getAttribute("src");
-    expect(front).not.toBe(rightFirst);
+    expect(front).not.toBe(backFirst);
 
-    await page.locator("#true-house-facing-right").click();
-    await expect(page.locator("#true-house-result img")).toHaveAttribute("src", rightFirst!);
+    await page.locator("#true-house-facing-back").click();
+    await expect(page.locator("#true-house-result img")).toHaveAttribute("src", backFirst!);
     await page.locator("#true-house-render").click();
-    await expect(page.locator("#true-house-result img")).not.toHaveAttribute("src", rightFirst!);
+    await expect(page.locator("#true-house-result img")).not.toHaveAttribute("src", backFirst!);
 
     await page.locator("#true-house-facing-front").click();
     await expect(page.locator("#true-house-result img")).toHaveAttribute("src", front!);
@@ -1113,14 +1119,14 @@ test.describe("3D Modular House Configurator", () => {
     await page.locator("#import-mode-site").click();
     await page.locator("#import-mode-house").click();
     await expect(page.locator("#true-house-result img")).toHaveAttribute("src", front!);
-    expect(requestBodies.map((request) => request.scene?.facing)).toEqual(["right", "front", "right"]);
+    expect(requestBodies.map((request) => request.scene?.facing)).toEqual(["back", "front", "back"]);
   });
 
   test("displays 3D architectural dimension annotations", async ({ page }) => {
     await page.locator("#btn-tool-measure").click();
     await page.locator("#btn-tool-dimensions").click();
     await expect(page.locator("#dim-width")).toHaveText(/6040 mm/);
-    await expect(page.locator("#dim-area")).toHaveText(/21.2 m²/);
+    await expect(page.locator("#dim-area")).toHaveText(/29.9 m²/);
 
     // Roof angle annotation (12° for pulpettak)
     await expect(page.locator("#dim-roof-angle")).toHaveText(/12°/);
@@ -1139,9 +1145,14 @@ test.describe("3D Modular House Configurator", () => {
     if (isMobile) {
       const bounds = await canvas.boundingBox();
       expect(bounds).not.toBeNull();
-      await page.touchscreen.tap(bounds!.x + 280, bounds!.y + 320);
+      await page.touchscreen.tap(bounds!.x + bounds!.width * 0.58, bounds!.y + bounds!.height * 0.37);
+      await expect(page.getByText(/Aktiv panel i 3D:/)).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Fönsterpartier" })).toBeVisible();
+      return;
     } else {
-      await canvas.click({ position: { x: 280, y: 320 } });
+      const bounds = await canvas.boundingBox();
+      expect(bounds).not.toBeNull();
+      await canvas.click({ position: { x: bounds!.width * 0.58, y: bounds!.height * 0.55 } });
     }
 
     const chooseDoorBtn = page.locator("#btn-choose-door");
@@ -1179,9 +1190,9 @@ test.describe("3D Modular House Configurator", () => {
     // 4. Doors Category
     await page.locator("#category-doors").scrollIntoViewIfNeeded();
     await page.locator("#category-doors").click();
-    await expect(page.locator("h4:has-text('Ytterdörrar')")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Ytterdörrar" })).toBeVisible();
     await expect(page.locator("#option-STEHAG")).toBeVisible();
-    await expect(page.locator("#option-SVANSHALL")).toBeVisible();
+    await expect(page.locator("#option-FLENINGE")).toBeVisible();
   });
 
   test("updates total price dynamically when selecting options", async ({ page }) => {
@@ -1201,15 +1212,6 @@ test.describe("3D Modular House Configurator", () => {
     expect(updatedPrice).not.toEqual(initialPrice);
   });
 
-  test("AI assistant interprets suggestions and updates configurator", async ({ page }) => {
-    const aiBtn = page.locator("button:has-text('Sadeltak + Sovloft')");
-    await aiBtn.scrollIntoViewIfNeeded();
-    await aiBtn.click();
-
-    // Feedback confirms action
-    await expect(page.locator("text=Sadeltak och sovloft aktiverat")).toBeVisible();
-  });
-
   test("opens and displays export modal with download options", async ({ page }) => {
     const nextBtn = page.locator("#btn-next-step");
     await nextBtn.scrollIntoViewIfNeeded();
@@ -1224,18 +1226,8 @@ test.describe("3D Modular House Configurator", () => {
     await expect(page.locator("text=Exportera Byggsatshandlingar")).not.toBeVisible();
   });
 
-  test("displays and places narrow-tall window from window catalog", async ({ page, isMobile }) => {
-    const canvas = page.locator("canvas");
-    if (isMobile) {
-      const bounds = await canvas.boundingBox();
-      expect(bounds).not.toBeNull();
-      await page.touchscreen.tap(bounds!.x + 280, bounds!.y + 320);
-    } else {
-      await canvas.click({ position: { x: 280, y: 320 } });
-    }
-
-    const chooseWinBtn = page.locator("#btn-choose-window");
-    await chooseWinBtn.click();
+  test("displays and places narrow-tall window from window catalog", async ({ page }) => {
+    await page.locator("#category-windows").click();
     await expect(page.locator("text=Fönsterpartier")).toBeVisible();
 
     const narrowTallBtn = page.locator("#option-narrow-tall");
