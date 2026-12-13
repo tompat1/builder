@@ -14465,7 +14465,8 @@ export class HouseScene {
     );
     const saunaDoorMoving = this.hasAnimatingSaunaDoor() || this.hasAnimatingTerraceDoor();
     const fireFlickerDue = Boolean(
-      this.walkthrough?.active && !this.walkthrough.paused
+      (this.walkthrough?.active || !this.outsideShell())
+      && this.hearthGroup.visible
       && this.hearthGroup.children.some((item) => item.userData.interiorItemType === 'wood_burner')
       && performance.now() - this.lastFireFlickerAt >= 75
     );
