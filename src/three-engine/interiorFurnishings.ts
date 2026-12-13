@@ -508,20 +508,22 @@ export function underStairStorageModel(
     }
   };
 
-  // 1. Stepped bays directly under the sloped stair stringers
+  // 1. Stepped bays directly under the sloped stair stringers (capped at extTallH so storage steps smoothly up to the lowered flue-clearance top)
+  const extTallH = Math.max(1.05, tallH * (2 / 3));
   for (let i = 0; i < bayCount; i += 1) {
     const distFromLow = i * bayW;
     const cx = xLow + sign * (distFromLow + bayW / 2);
     // Clearance at the lower edge of this bay so nothing ever clips through the stair stringer
     const lowerFrac = (lowOffset + distFromLow) / safeRun;
-    const h = Math.max(0.28, Math.min(tallH, riseM * lowerFrac - plinthH - 0.14));
+    const h = Math.max(0.28, Math.min(extTallH, riseM * lowerFrac - plinthH - 0.14));
     addBay(cx, bayW, h, h >= 1.45, i === 0);
   }
 
-  // 2. Full-height wardrobe/pantry bays filling the space from stair top flush to the bathroom wall
+  // 2. Tall wardrobe/pantry bays under the loft landing — lowered by 1/3 height
+  // so overhead stove flue pipes have clean clearance to run straight into the chimney wall.
   for (let j = 0; j < extBays; j += 1) {
     const cx = (sign >= 0 ? safeRun / 2 : -safeRun / 2) + sign * (extBayW * (j + 0.5));
-    addBay(cx, extBayW, tallH, true);
+    addBay(cx, extBayW, extTallH, extTallH >= 1.45);
   }
 
   const storage = model.finish('Built-in under-stair storage');

@@ -307,6 +307,63 @@ export function buildHearthFlues(
       continue;
     }
 
+    const dx = stack.x - burner.x;
+    const dz = stack.z - burner.z;
+    const orthogonalCorner = Math.abs(dx) > 0.15 && Math.abs(dz) > 0.15;
+
+    if (orthogonalCorner) {
+      // Route orthogonally in line with the walls & roof joists:
+      // 1) Rise vertically from the stove, bend 90° along Z parallel to the bathroom wall,
+      // 2) Run straight to stack.z, bend 90° along X straight through the bathroom wall into the chimney stack.
+      const dirZ = new THREE.Vector3(0, 0, Math.sign(dz));
+      const dirX = new THREE.Vector3(Math.sign(dx), 0, 0);
+      const lenZ = Math.abs(dz);
+      const lenX = Math.abs(dx);
+      const vBendR = Math.min(0.22, lenZ * 0.4, verticalRise * 0.45);
+      const hBendR = Math.min(0.22, lenZ * 0.4, lenX * 0.45);
+      const vHandle = vBendR * 0.55228475;
+      const hHandle = hBendR * 0.55228475;
+
+      const vStart = new THREE.Vector3(burner.x, junctionY - vBendR, burner.z);
+      const vEnd = new THREE.Vector3(burner.x, junctionY, burner.z).addScaledVector(dirZ, vBendR);
+      if (vStart.y - burnerTopY > 0.03) {
+        group.add(pipeBetween(burnerTop, vStart, `burner_riser_${burner.id}`));
+      }
+      group.add(
+        curvedPipe(
+          new THREE.CubicBezierCurve3(
+            vStart,
+            vStart.clone().add(new THREE.Vector3(0, vHandle, 0)),
+            vEnd.clone().addScaledVector(dirZ, -vHandle),
+            vEnd
+          ),
+          `burner_elbow_${burner.id}`
+        )
+      );
+
+      const corner = new THREE.Vector3(burner.x, junctionY, stack.z);
+      const hStart = corner.clone().addScaledVector(dirZ, -hBendR);
+      const hEnd = corner.clone().addScaledVector(dirX, hBendR);
+      if (vEnd.distanceTo(hStart) > 0.04) {
+        group.add(pipeBetween(vEnd, hStart, `burner_run_z_${burner.id}`));
+      }
+      group.add(
+        curvedPipe(
+          new THREE.CubicBezierCurve3(
+            hStart,
+            hStart.clone().addScaledVector(dirZ, hHandle),
+            hEnd.clone().addScaledVector(dirX, -hHandle),
+            hEnd
+          ),
+          `burner_corner_elbow_${burner.id}`
+        )
+      );
+      if (hEnd.distanceTo(stackSide) > 0.04) {
+        group.add(pipeBetween(hEnd, stackSide, `burner_to_chimney_${burner.id}`));
+      }
+      continue;
+    }
+
     const direction = horizontal.normalize();
     const bendRadius = Math.min(0.24, horizontalDistance * 0.45, verticalRise * 0.45);
     const bendStart = new THREE.Vector3(burner.x, junctionY - bendRadius, burner.z);
