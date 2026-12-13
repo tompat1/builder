@@ -11,21 +11,28 @@ test.describe("3D Modular House Configurator", () => {
     await page.goto("/build");
   });
 
-  test("renders 3D canvas and header UI controls with Builder branding", async ({ page }) => {
+  test("renders 3D canvas and header UI controls with Builder branding", async ({ page, isMobile }) => {
     const moodClose = page.locator("#btn-mood-close");
     if (await moodClose.isVisible()) await moodClose.click();
     // Canvas WebGL element rendered
     const canvas = page.locator("canvas");
     await expect(canvas).toBeVisible();
 
-    // Brand title & quick-action buttons
-    await expect(page.locator("text=Builder")).toBeVisible();
-    await expect(page.locator("#toggle-utsida")).toBeVisible();
-    await expect(page.locator("#toggle-insida")).toBeVisible();
+    // Brand link is visible on both desktop and mobile
+    await expect(page.getByRole("link", { name: "Builder" })).toBeVisible();
 
-    // Initial View Mode: Utsida
+    if (isMobile) {
+      await expect(page.getByRole("button", { name: /Projects/i })).toBeVisible();
+      return;
+    }
+
+    // Desktop header view-mode toggle
     const utsidaBtn = page.locator("#toggle-utsida");
     const insidaBtn = page.locator("#toggle-insida");
+    await expect(utsidaBtn).toBeVisible();
+    await expect(insidaBtn).toBeVisible();
+
+    // Initial View Mode: Utsida
     await expect(utsidaBtn).toHaveAttribute("aria-selected", "true");
     await expect(insidaBtn).toHaveAttribute("aria-selected", "false");
 
@@ -1212,7 +1219,8 @@ test.describe("3D Modular House Configurator", () => {
     expect(updatedPrice).not.toEqual(initialPrice);
   });
 
-  test("opens and displays export modal with download options", async ({ page }) => {
+  test("opens and displays export modal with download options", async ({ page, isMobile }) => {
+    test.skip(isMobile, "Export button in header is desktop-only");
     const nextBtn = page.locator("#btn-next-step");
     await nextBtn.scrollIntoViewIfNeeded();
     await nextBtn.click();
