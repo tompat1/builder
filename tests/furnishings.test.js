@@ -84,7 +84,7 @@ test('bathroom towel heater and sauna door are compact wall-mounted fixtures', (
   const heater = new THREE.Box3().setFromObject(towelHeaterModel());
   const heaterSize = heater.getSize(new THREE.Vector3());
   assert.ok(heaterSize.x <= 0.59 && heaterSize.x >= 0.57);
-  assert.ok(heater.min.y >= 0.27 && heater.min.y <= 0.3);
+  assert.ok(heater.min.y >= 0.55 && heater.min.y <= 0.6);
   assert.ok(heaterSize.y >= 1.15 && heaterSize.y <= 1.2);
   assert.ok(heaterSize.z < 0.11);
 

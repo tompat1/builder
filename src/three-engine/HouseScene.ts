@@ -11523,9 +11523,16 @@ export class HouseScene {
         fixtureDoors,
         0.58,
         0.11,
-        0.02,
+        0.22,
         [bathroomWindowWall],
-        (placement) => nearAdjacentWall(placement, saunaDoorWall)
+        (placement) => !nearAdjacentWall(placement, saunaDoorWall)
+      ) ?? findWallFurniture(
+        roomBounds,
+        fixtureDoors,
+        0.58,
+        0.11,
+        0.18,
+        [bathroomWindowWall]
       );
       if (towelHeater && height >= 1.35) {
         addMovableBathroomFixture(towelHeaterModel(), 'towel-heater', 'interior.furnitureTowelHeater', 0.58, 0.11, towelHeater.x, towelHeater.z, towelHeater.yaw);

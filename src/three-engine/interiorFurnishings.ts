@@ -217,8 +217,8 @@ export function showerModel(w: number, d: number, height: number) {
   model.box('stone', [w, 0.06, d], [0, 0.03, 0], 0.022);
   model.box('ceramic', [w - 0.065, 0.012, d - 0.065], [0, 0.062, 0], 0.015);
   model.box('steel', [0.12, 0.004, 0.047], [0, 0.07, rear * 0.52], 0.005);
-  const panelW = w * 0.58;
-  const x = -(w - panelW) / 2;
+  const panelW = w - 0.02;
+  const x = 0;
   const z = d / 2 - 0.012;
   model.box('glass', [panelW, glassH, 0.012], [x, 0.07 + glassH / 2, z]);
   for (const sign of [-1, 1]) {
@@ -244,7 +244,7 @@ export function showerModel(w: number, d: number, height: number) {
 export function towelHeaterModel() {
   const model = new FurnitureModel();
   const width = 0.58;
-  const bottom = 0.28;
+  const bottom = 0.56;
   const height = 1.16;
   const railZ = 0.035;
   for (const x of [-width / 2 + 0.014, width / 2 - 0.014]) {
